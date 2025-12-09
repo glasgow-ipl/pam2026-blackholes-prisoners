@@ -1,0 +1,636 @@
+%TEX file for Black Holes and Prisoners: Understanding AS112 Deployment Characteristics © 2025 by Elizabeth Boswell, Xinyan Xian, Mingshu Wang, Stephen McQuistin, Colin Perkins 
+%is licensed under CC BY-ND 4.0. To view a copy of this license, visit https://creativecommons.org/licenses/by-nd/4.0/ 
+
+\documentclass[hidelinks]{llncs}
+\pagenumbering{gobble}
+\usepackage[l2tabu,orthodox]{nag}
+\usepackage[utf8x]{inputenc}
+\usepackage[british]{babel}
+\usepackage{ifpdf}
+\ifpdf
+  \usepackage{microtype}
+\fi
+\usepackage{amsmath}
+\usepackage[all]{onlyamsmath}
+\usepackage[caption=false]{subfig}
+\usepackage{booktabs}
+\usepackage{upquote}
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage{listings}
+\usepackage{color}
+\usepackage{multirow}
+\usepackage{balance}
+\usepackage{xspace}
+\usepackage{orcidlink}
+
+\usepackage{bbding}
+
+\frenchspacing
+
+\uchyph=0
+
+
+\newcommand{\todo}[1]{\textbf{\textcolor{red}{#1}}}
+\newcommand{\domain}[1]{\texttt{\url{#1}}}
+
+\newcommand{\deployment}{\textsc{deployment}}
+\newcommand{\deployments}{\textsc{deployments}}
+\newcommand{\Deployment}{\textsc{Deployment}}
+\newcommand{\Deployments}{\textsc{Deployments}}
+
+\newcommand{\site}{\textsc{site}}
+\newcommand{\sites}{\textsc{sites}}
+\newcommand{\Site}{\textsc{Site}}
+\newcommand{\Sites}{\textsc{Sites}}
+
+\newcommand{\instance}{\textsc{instance}}
+\newcommand{\instances}{\textsc{instances}}
+\newcommand{\Instance}{\textsc{Instance}}
+\newcommand{\Instances}{\textsc{Instances}}
+
+\newcommand{\pb}[1]{\noindent{\bfseries \em #1---}}
+
+\def\eg{e.g.,\xspace}
+\def\ie{i.e.,\xspace}
+\def\etal{et al.\xspace}
+\def\etc{\emph{etc.}\xspace}
+\def\vs{\emph{vs.}\xspace}
+\def\cf{\emph{cf.}\xspace}
+
+\input{document_vars.tex}
+
+%==================================================================================================
+\begin{document}
+
+\title{Black Holes and Prisoners: Understanding AS112 Deployment Characteristics}
+
+
+\author{Elizabeth Boswell \inst{1}\orcidlink{0000-0003-2388-3806} \Envelope \and
+        Xinyan Xian\inst{1}\orcidlink{0009-0002-8683-9693} \and
+        Mingshu Wang\inst{2}\orcidlink{0000-0001-5260-3143} \and
+        Stephen McQuistin\inst{3}\orcidlink{0000-0002-0616-2532} \and
+        Colin Perkins\inst{4}\orcidlink{0000-0002-3404-8964}
+}
+
+
+\authorrunning{E. Boswell et al.}
+\titlerunning{Black Holes and Prisoners}
+\institute{University of Glasgow
+\email{\{e.boswell.2,x.xian.1\}@research.gla.ac.uk} \and
+University of Glasgow
+\email{mingshu.wang@glasgow.ac.uk} \and
+University of St Andrews
+\email{sm@smcquistin.uk} \and
+University of Glasgow
+\email{csp@csperkins.org} \\
+}
+
+
+%==================================================================================================
+\maketitle
+\begin{abstract}
+    AS112 is a distributed, volunteer-run, anycast DNS service that acts as a sink for leaked DNS queries for local resources, preventing them from overloading core DNS infrastructure.
+    AS112 helps protect important parts of the Internet infrastructure, but there has been no comprehensive study of who runs the AS112 servers, where they are located, and whether they effectively capture leaked queries.
+    Using RIPE Atlas and \NumResolversScanTotal\ open recursive resolvers, we detect \ASOneOneTwoNumSites\ AS112 sites, run by \ASOneOneTwoNumOperators\ operators, and compare the response time and query distances of AS112 to root server queries.
+    AS112 performs well, with \PercentDiffRTRootASOneOneTwo\% lower median response times and \PercentDiffDistanceRootASOneOneTwo\% lower median distances than the root.
+    However, AS112 is largely dependent on few large operators (one operator serves \TopOperatorClientShare\% of probes in our study), limiting its resilience.
+
+
+
+\end{abstract}
+%==================================================================================================
+\section{Introduction}
+
+Misconfigured hosts can leak DNS queries for local resources, such as reverse DNS queries for local addresses~\cite{ableyAS112NameserverOperations2015,matonImBeingAttacked2011} and queries for the \domain{home.arpa}~\cite{pfisterSpecialUseDomainHomearpa2018} and \domain{service.arpa} domains~\cite{lemonServiceRegistrationProtocol2025}, into the public Internet.
+This is a concern because such queries place a burden on critical infrastructure (\eg Cloudflare receives $\sim$100k of these requests per second~\cite{AS112CloudflareRadar}),
+and because they can leak private information about those local resources~\cite{bromirskiBezpieczenstwoSieciKontekscie2024}.
+
+The AS112 project (\url{https://www.as112.net}) is a worldwide, distributed, volunteer-run effort to respond to such leaked DNS queries, diverting load from the \domain{in-addr.arpa}~\cite{ableyAS112NameserverOperations2015} and \domain{arpa} nameservers~\cite{pfisterSpecialUseDomainHomearpa2018,lemonServiceRegistrationProtocol2025}. 
+Anyone can run an AS112 server and respond to queries via anycast IP~\cite{ableyAS112NameserverOperations2015}. This lack of central governance facilitates wide deployment, but it is not clear who runs the AS112 servers, where they are located, from where they are accessed, and whether they effectively distribute the load.
+AS112 protects critical infrastructure, but we do not know how well it works, or how its unplanned, volunteer-led infrastructure compares to more carefully planned infrastructure deployments, such as the DNS root servers.
+
+In this paper, we present the first large-scale measurement of the deployment characteristics of AS112 using vantage points worldwide. 
+We find that:
+\begin{itemize}
+    \item AS112 is dependent on a small number of large operators (\S\ref{sec:as112-operators}), with one operator serving \TopOperatorClientShare\% of the vantage points in our study. We identify \ASOneOneTwoNumSites\ AS112 sites, run by \ASOneOneTwoNumOperators\ operators, of which only \ASOneOneTwoOperatorsOnWebsite\ appear on the self-reported list of operators published by the AS112 project.
+    \item AS112 is connected to at least \NumHostASes\ ASes, and is widely deployed in Europe, North America, and Oceania. However, geographic (\S\ref{sec:geographic-distribution}) and network (\S\ref{sec:network-distribution}) diversity could be improved to increase resilience~\cite{saratUseAnycastDNS2006}, as only \PercentVPsInHostAS\% of our vantage points reach an AS112 site in a neighbouring AS.
+    \item Queries sent to AS112 see \PercentDiffRTRootASOneOneTwo\% lower response times and \PercentDiffDistanceRootASOneOneTwo\% lower query distances than queries to the root servers, but only \PercentASOneOneTwoAccessingClosest\% of vantage points query their closest AS112 site. \ASOneOneTwoForeignQueries\% of AS112 queries in our measurements are sent across national borders, compared to \RootForeignQueries\% of root queries (\S\ref{sec:comparison}).
+\end{itemize}
+
+While prior studies used AS112 to study anycast characteristics~\cite{fanEvaluatingAnycastDomain2013,ballaniMeasurementbasedDeploymentProposal2006} or analysed AS112 query logs~\cite{broidoSpectroscopyPrivateDNS2003,broidoWindowsPrivateDNS2006}, ours is, to the best of our knowledge, the first study of AS112 deployment.
+We conduct large-scale measurements, using \NumPrbsRIPEArpa\ RIPE Atlas probes and \NumResolversScanTotal\ open recursive resolvers, to illustrate the geographical reach and performance of AS112, and compare this unplanned network with the more carefully planned anycast root server deployments.
+We show that the AS112 network is widely distributed, with better performance than the root servers, but increasing geographical diversity and decreasing its reliance on a small group of operators would improve resilience.
+
+%==================================================================================================
+\section{Understanding AS112 Deployment}
+\label{sec:survey-of-as112}
+
+AS112 is a set of anycast DNS servers that capture leaked reverse DNS queries for private and link local addresses~\cite{ableyAS112NameserverOperations2015} and leaked queries for \domain{home.arpa}~\cite{pfisterSpecialUseDomainHomearpa2018} and \domain{service.arpa}~\cite{lemonServiceRegistrationProtocol2025}.
+The \domain{blackhole-1.iana.org} and \domain{blackhole-2.iana.org} nameservers respond to these queries with \texttt{NXDOMAIN}~\cite{ableyAS112NameserverOperations2015}.
+A third nameserver, \domain{prisoner.iana.org}, handles erroneous dynamic updates~\cite{ableyAS112NameserverOperations2015,broidoWindowsPrivateDNS2006}.
+In addition, DNAME redirection for AS112, introduced in 2015 to redirect arbitrary queries to AS112~\cite{roseDNAMERedirectionDNS2012,ableyAS112RedirectionUsing2015}, uses the nameserver \domain{blackhole.as112.arpa}.
+When deployed following RFC 7534~\cite{ableyAS112NameserverOperations2015}, a single multi-homed server acts as all four nameservers.
+
+Anyone can run an AS112 \instance\ by announcing the AS112 anycast prefixes via BGP~\cite{ableyAS112NameserverOperations2015}.
+A \site~\cite{deoliveiraschmidtAnycastLatencyHow2017} contains one or more co-located \instances~\cite{fanEvaluatingAnycastDomain2013}.
+An anycast \deployment~\cite{weiDoesAnycastHang2018,kochAnycastContextTale2021} is the set of \sites\ run by one operator.
+
+AS112 nameservers respond to \texttt{TXT} queries for \domain{hostname.as112.arpa} and \domain{hostname.as112.net} with information about the location and operator of the \site\ (\eg \emph{`RIPE NCC, Amster\-dam, The Netherlands. See \url{http://www.as112.net/} for more information.'}) \cite{ableyAS112NameserverOperations2015}.
+The format of the responses is not consistent.
+
+To find the geographical locations and operators of AS112 \sites, we use RIPE Atlas to send \texttt{TXT} queries for \domain{hostname.as112.arpa} and \domain{hostname.as112.net} to \domain{blackhole-1.iana.org}, \domain{blackhole-2.iana.org}, \domain{prisoner.iana.org} and \domain{blackhole.as112.arpa}, in IPv4 and IPv6 (similar to studies~\cite{fanEvaluatingAnycastDomain2013,HowManyPublic2012}).
+These are \textit{non-recursive} queries, sent directly from the probes to the nameservers, allowing us to analyse distances and response times between probes and \sites\ (\S\ref{sec:distance}).
+This also ensures the response will contain any NSID set by the AS112 \instance\ (NSID is lost in recursive queries~\cite{austeinDNSNameServer2007}).
+To verify that recursive queries yield similar results, we sent \textit{recursive} \domain{hostname.as112.arpa} and \domain{hostname.as112.net} queries (in IPv4 and IPv6) using \NumProbesRecursiveQueries\ randomly distributed RIPE Atlas probes.
+
+\begin{table}[t]
+    \small
+    \centering
+    \caption{The AS112 DNS query datasets (excl. recursive RIPE Atlas queries). Valid answers specify are used in further analysis, invalid answers were not used.}
+    \label{tab:dns-datasets}
+\begin{tabular}{l|c|c|c|c|c|c|cc}
+    \toprule
+                 &         &     &         & \multicolumn{3}{|c|}{Invalid Answer}         &           \\
+                 &         &     & Valid   & No Answer & Unknown  Loca-          & GPDNS   &         \\
+     Measurement & Version & VPs & Answer  & Section   & tion/Operator           & in NSID & Sites   \\ \midrule
+    \multirow{2}{*}{\begin{tabular}[c]{@{}l@{}}\domain{hostname.as112.arpa} \\ (RIPE Atlas)\end{tabular}}      & IPv4           & \NumPrbsDSOneFour\               & \NumResponsesDSOneFour\          & \NumResponsesDSOneFourInvalidNoAnswer\                &  \NumResponsesDSOneFourInvalidUnknownLoc\                                                                    & \NumResponsesDSOneFourInvalidGPDNS\                                                  & \NumServersDSOneFour\  \\
+        & IPv6           & \NumPrbsDSOneSix\                & \NumResponsesDSOneSix\           & \NumResponsesDSOneSixInvalidNoAnswer\                 &  \NumResponsesDSOneSixInvalidUnknownLoc\                                                                     & \NumResponsesDSOneSixInvalidGPDNS\                                                & \NumServersDSOneSix\  \\ \midrule
+    \multirow{2}{*}{\begin{tabular}[c]{@{}l@{}}\domain{hostname.as112.net}  \\ (RIPE Atlas)\end{tabular}}      & IPv4           & \NumPrbsNetFour\                 & \NumResponsesNetFour\            & \NumResponsesNetFourInvalidNoAnswer\                  & \NumResponsesNetFourInvalidUnknownLoc\                                                                       & \NumResponsesNetFourInvalidGPDNS\                                                    & \NumServersNetFour\   \\
+        & IPv6           & \NumPrbsNetSix\                  & \NumResponsesNetSix\             & \NumResponsesNetSixInvalidNoAnswer\                   & \NumResponsesNetSixInvalidUnknownLoc\                                                                        & \NumResponsesNetSixInvalidGPDNS\                                                     & \NumServersNetSix\  \\ \midrule
+    \begin{tabular}[c]{@{}l@{}}\domain{hostname.as112.arpa} \\ (open resolvers)\end{tabular}                   & IPv4           & \NumResolversValidResponsesArpa\ & \NumResolversValidResponsesArpa\ & \NumResolversInvalidNoAnswerArpa\                     & \NumResolversInvalidUnknownLocArpa\                                                                          & n/a                                                                                  & \ResNumServersArpa\    \\ \bottomrule
+        \begin{tabular}[c]{@{}l@{}}\domain{hostname.as112.net} \\ (open resolvers)\end{tabular}                    & IPv4           & \NumResolversValidResponsesNet\  & \NumResolversValidResponsesNet\  & \NumResolversInvalidNoAnswerNet\                      & \NumResolversInvalidUnknownLocNet\                                                                           & n/a                                                                                  & \ResNumServersNet\    \\ \bottomrule
+\end{tabular}
+\end{table}
+
+
+
+Most RIPE Atlas probes are in Europe and North America \cite{RIPEAtlasRIPE}.
+To reduce bias, we sent \texttt{TXT} queries for \domain{hostname.as112.arpa} and \domain{hostname.as112.net} to \NumResolversScanTotal\ open IPv4 recursive resolvers from a Censys scan~\cite{durumericSearchEngineBacked2015} (similar to~\cite{fanEvaluatingAnycastDomain2013,HowManyPublic2012}), located in \NumResolverASes\ ASes and \NumResolverPrefixes\ BGP prefixes (compared to \NumASesRIPEConcat\ ASes for RIPE Atlas).
+We used \emph{recursive} resolvers, not DNS forwarders, to ensure they queried AS112 directly \cite{schompMeasuringClientsideDNS2013}, and only used IPv4 resolvers, as Censys does ``not conduct comprehensive IPv6 scans'' \cite{durumericCensysMapInternet2025}.
+The resolvers were probed from one vantage point; multiple vantage points are unlikely to detect more \sites, as the LACeS anycast census \cite{hendriks2025laces} only found \NumCensysResolversAnycast\ resolvers be anycast with high confidence.
+
+All measurements were performed in September 2025.
+Ethical considerations relating to the measurements are discussed in Appendix~\ref{sec:ethics}.
+The data gathering and analysis code is available \todo{here}.
+
+
+We used a semi-automated process to extract \site\ locations and operators from the responses.
+Most responses specified a city, in which case we determined its geographic coordinates using Google, or an airport code, which we geolocated using online information \cite{Ip2locationiataicaoIataicaocsvMaster}.
+If the information was ambiguous, we manually searched to determine the location.
+If no location was given in the \texttt{TXT} record, we checked whether the NSID (\ASOneOneTwoPercentLocationSourceNSID\% of responses) or reverse DNS records of unicast IP addresses given the \texttt{TXT} record (\ASOneOneTwoPercentLocationSourceRDNS\% of responses) encoded a location.
+\sites\ were geolocated with city-level granularity.
+
+We excluded responses with no answer section (\PercentAllResponsesNoAnswer\% of responses), answers with no location or identifying information (\PercentAllResponsesUnknownLoc\%), and answers with \texttt{GPDNS} in the NSID (\PercentAllResponsesGPDNSInNSID\% -- they were likely intercepted and sent to the Google Public DNS resolver~\cite{nosykInterceptInjectDNS2023}).
+For \PercentRIPEASOneOneTwoQueriesTooFast\% of (non-recursive) RIPE Atlas responses and \PercentResolverASOneOneTwoQueriesTooFast\% of open resolver responses, the geolocation violates speed-of-light constraints (200km/ms), based on the response time.
+We do \textit{not} exclude these responses, as we cannot tell whether it is due to inaccurate geolocation of the probe or the \site, and because the bias introduced by these measurements is likely counteracted by geolocation inaccuracies that \textit{decrease} the distance.
+\NumPrbsRIPEArpa\ RIPE Atlas probes and \NumResolversValidResponses\ resolvers received valid responses that were \textit{not} excluded.
+Table \ref{tab:dns-datasets} summarises our datasets.
+We refer to the RIPE Atlas probes and resolvers collectively as Vantage Points (VPs).
+Fig. \ref{fig:open_resolver_locations} shows the locations of the resolvers.
+
+
+We assume that responses that are identical, except for the strings `\domain{hostname.as112.arpa}' and `\domain{hostname.as112.net}', that come from the same location are from the same \site.
+This distinguishes \sites\ that only encode the location in the NSID.
+We don't distinguish \sites\ based on the NSID because some operators use different NSIDs for different \instances\ in the same \site.
+
+Some VPs don't consistently query the same \site.
+For \PercentPrbsArpaNetDiffServerFour\% of probes in IPv4 (\PercentPrbsArpaNetDiffServerSix\% IPv6) and \PercentResolversArpaNetDiffServer\% of resolvers,  responses to \domain{hostname.as112.arpa} and \domain{hostname.as112.net} come from, or appear to come from, different \sites, mainly due to inconsistent formatting and variation in internal routing (Appendix~\ref{sec:appendix-arpa-vs-net}).
+For \NumOriginalDiffFourPrbs\ IPv4 probes (\NumOriginalDiffSixPrbs\ IPv6), queries to the four nameservers reach different \sites\, due to inconsistent routing and lack of DNAME support (Appendix~\ref{sec:appendix-multi-server-probes}).
+
+
+%--------------------------------------------------------------------------------------------------
+\subsection{AS112 Operators}
+\label{sec:as112-operators}
+
+
+\pb{Sites and Features}%
+Our non-recursive RIPE Atlas measurements found \NumServersRIPETotal\ AS112 \sites, of which \NumServersRIPEFour\ responded to IPv4 (\NumServersRIPESix\ IPv6; \NumServersRIPEBoth\ both).
+The recursive open resolver queries found \ResNumServers\ \sites, of which \RIPEResNumSameServers\ were found by RIPE Atlas.
+Recursive RIPE Atlas measurements found \NumAdditionalSitesRecursive\ additional \sites.
+In total, we found \ASOneOneTwoNumSites\ \sites, significantly more than the 72 \cite{HowManyPublic2012} and 65 \cite{fanEvaluatingAnycastDomain2013} \sites\ found in 2012 and 2013.
+That the recursive resolvers did not find more \sites\ than RIPE Atlas indicates that this is close to the true number of \sites.
+\NumServersRIPEDNAME\ of the \NumServersRIPETotal\ \sites\ found through non-recursive RIPE Atlas measurements respond to queries sent to \domain{blackhole.as112.arpa}, indicating DNAME support.
+This is a lower bound, as not all \sites\ received this query (Appendices~\ref{sec:appendix-arpa-vs-net},~\ref{sec:appendix-multi-server-probes}).
+We do not consider the recursive RIPE Atlas queries in the following (except in Fig. \ref{fig:as112_server_distribution} and Table \ref{tab:subregion_as112_per_1m}), as we cannot conclusively determine which/how many resolvers queried each \site, and most of the analysis relies on associating VPs with the \sites\ they query.
+
+\begin{figure*}[t]
+  \centering
+    \subfloat[Top 10 AS112 operators, based on number of VPs whose queries they answered]{%
+        \includegraphics[width=0.5\columnwidth]{papers/images/geo_net/all_as112/top_10_operators.pdf}
+    \label{fig:top_10_operators}}
+    \subfloat[Categories of AS112 operators]{%
+        \includegraphics[width=0.5\columnwidth]{papers/images/geo_net/all_as112/deployment_categories.pdf}
+    \label{fig:deployment_categories}}
+    \caption{AS112 Operators}
+\end{figure*}
+
+
+\pb{Operators}%
+DNS-OARC maintain an AS112 operator listing \cite{AS112OperatorListing} based on ``\emph{voluntary submissions [...] and ad-hoc surveys}'' and detection at IXPs, noting it is likely that some \sites\ are missing and some inactive.
+In September 2025, this included \TotalWebsiteOperators\ operators: \ASOneOneTwoWebsiteNumOperators\ manually reported at \ASOneOneTwoWebsiteNumDeployments\ \sites, and \ASOneOneTwoWebsiteNumIXPs\ automatically detected IXP \sites\ run by \ASOneOneTwoWebsiteNumIXPOperators\ operators (\ASOneOneTwoWebsiteIXPandOperator\ of which were manually reported).
+
+We found \ASOneOneTwoNumOperators\ operators, of which \ASOneOneTwoOperatorsNotOnWebsite\ are not present on the AS112 operator list, including three of the most queried operators (Fig.~\ref{fig:top_10_operators}).
+Similarly, Fan \etal~\cite{fanEvaluatingAnycastDomain2013} in 2013 found 64 \sites, of which 35 were not on the published list at that time.
+Using the \texttt{TXT} records and online information (e.g. operators' websites), we categorise the operators (Fig.~\ref{fig:deployment_categories}; note that all ``CDN'' \sites\ belong to Cloudflare).
+\ASOneOneTwoNumIXPOperators\ IXP operators host \sites, as suggested in \cite{ableyAS112NameserverOperations2015}.
+
+
+Our measurements did not find \OperatorsOnWebsiteNotFound\ of the \TotalWebsiteOperators\ operators on the published AS112 operator list, possibly because queries are drawn to more well-connected networks (e.g., Cloudflare).
+However, only \OnWebsiteNotFoundActive\ of these operators appear to be active: \OnWebsiteNotFoundRIPEPeer\ of the \OnWebsiteNotFoundTransitAS\ operators that listed a transit AS were neighbours of AS112 according to RIPE Stat \cite{RIPEstat}, \OnWebsiteNotFoundTransitPeer\ operators at IXPs peered with AS112, according to PeeringDB~\cite{CAIDAUCSDPeeringDB2017}, and another operator responded to \domain{hostname.as112.arpa} queries on a unicast address listed on the website.
+We don't consider these operators in the following as we cannot confirm they are reachable by \textit{any} clients.
+
+The discrepancy between the \sites\ and operators found by us, and those listed by DNS-OARC on the AS112 website is likely because the list relies on manual effort: only \sites\ at IXPs are detected automatically.
+DNS-OARC could periodically run measurements to update the list, as discussed in \cite{HowManyPublic2012}, though this would require manual effort to parse and classify the TXT records.
+
+
+
+
+\pb{Deployment sizes}%
+AS112 \deployments\ differ in size.
+Cloudflare joined in 2022, using the platform of the Cloudflare public resolver~\cite{chenCloudflareJoiningAS1122022}, greatly increasing the number of \sites\ \cite{HowManyPublic2012,fanEvaluatingAnycastDomain2013}.
+It is by far the largest \deployment, with \CloudflareNumSites\ discovered \sites, of which at least \CloudflareNumMultiInstanceSite\ contain multiple \instances.
+Other \deployments\ are smaller, and many don't appear to have load-balanced \sites, as they never return the same answer with different NSIDs.
+As a result, the number of VPs that query each operator is unbalanced (Fig.~\ref{fig:top_10_operators}): \TopOperatorName\ is queried by \TopOperatorClientShare\% of VPs.
+The Gini coefficient~\cite{hasellMeasuringInequalityWhat2023} of the share of VPs that query each operator is \OperatorGiniCoefficient, indicating high inequality.
+While there are many operators, this inequality is a concern as they contribute on a volunteer basis.
+The exit of a large operator could shift the load in an unpredictable manner, leading to cascading failure of smaller operators who can't deal with the load.
+
+%--------------------------------------------------------------------------------------------------
+\subsection{Geographic Distribution of AS112 Sites}
+\label{sec:geographic-distribution}
+
+In a volunteer-based system like AS112, \sites\ could cluster in regions where the project is well-known, skewing the geographic impact of localised failures.
+Additionally, AS112 queries originating in regions with low coverage might travel via international links, increasing network load and costs \cite{kendePromotingLocalContent2015}.
+While AS112 queries are not generally latency sensitive, poorly-written applications may block waiting for the \texttt{NXDOMAIN} responses and would benefit from proximity to AS112.
+
+\begin{figure*}[t]
+  \centering
+
+    \subfloat[Location of open resolvers] {%
+        \includegraphics[width=0.36\textwidth]{papers/images/geo_net/all_as112/open_resolver_locations.pdf}
+        \label{fig:open_resolver_locations}}
+        \hspace{1cm}
+    \subfloat[Location of the AS112 \sites] {%
+        \includegraphics[width=0.36\textwidth]{papers/images/geo_net/all_as112_recursive/as112_server_distribution.pdf}
+        \label{fig:as112_server_distribution}}
+    \caption{Location of open resolvers and AS112 \sites}
+\end{figure*}
+
+\begin{table}[t]
+\caption{AS112 \sites\ per 1M inhabitants}
+\label{tab:subregion_as112_per_1m}
+\input{papers/tables/subregion_as112_per_1m.tex}
+\end{table}
+
+
+AS112 \sites\ are mainly located in Europe and North America (Fig.~\ref{fig:as112_server_distribution}).
+To assess deployment density we count the number of \sites\ per 1M inhabitants in each UN subregion~\cite{UNSDMethodology} (Table~\ref{tab:subregion_as112_per_1m}).
+Population is an imperfect approximation of AS112 demand, but we were unable to access representative AS112 query logs to determine sources of AS112 traffic, and leave this for future work.
+Apart from high rates in Polynesia and Melanesia (caused by two Cloudflare \sites), Australia/New Zealand, North America and Europe have the highest rates.
+Other regions would benefit from additional \sites, especially because queries in these regions are often sent across borders (\S\ref{sec:distance}) suggesting poor locality.
+
+
+
+
+These results could be skewed by the placement of the VPs.
+The number of VPs in a country and its population~\cite{WorldBankOpen} is only weakly correlated (Pearson correlation coefficient \CorrNumRIPEProbesPop\ for RIPE Atlas and \CorrNumResPop\ for open resolvers), and the number of \sites\ found in a country is more strongly correlated with the number of VPs than its population (correlation between population and number of \sites\ is \CorrNumASOneOneTwoPopulation\ for RIPE Atlas and \CorrNumASOneOneTwoPopulationRes\ for open resolvers, correlation between number of VPs and \sites\ is \CorrNumASOneOneTwoNumPrbs\ for RIPE Atlas and \CorrNumASOneOneTwoNumRes\ for open resolvers).
+There may be regions with undetected \sites\ because no VPs are close enough to query them.
+
+RIPE Atlas probe locations may correlate with AS112 \sites\ because both attract the same type of volunteer operator.
+The uneven distribution of \sites\ found by resolvers is partly because some regions received many invalid responses: many resolvers in Africa and India received DNS errors or empty answers and most resolvers in China queried \sites\ whose answers were discarded because they encode the \site\ location in the NSID, which is lost in recursive queries \cite{austeinDNSNameServer2007}.
+
+%--------------------------------------------------------------------------------------------------
+\subsection{Network Distribution of AS112 Sites}
+\label{sec:network-distribution}
+
+
+
+
+Apart from geographical diversity (\S\ref{sec:geographic-distribution}), AS112 must be well-connected for resilience and to ensure sensitive queries~\cite{bromirskiBezpieczenstwoSieciKontekscie2024} are resolved locally.
+We count ASes directly connected to AS112, VPs in neighbouring ASes, and routing inefficiencies.
+
+For some \sites, the AS112 website lists \textit{host ASes} (final transit AS on the path to an AS112 \site).
+To find more host ASes, we traceroute to \domain{blackhole-1.iana.org}, using RIPE Atlas probes that only reached one \site\ when querying \domain{blackhole-1.iana.org}, to ensure trace\-routes go to the same \site.
+The host AS is the AS of the hop before \domain{blackhole-1.iana.org}, determined by RIPE Stat.
+
+We found \NumHostASes\ host ASes for \NumSitesHostAS\ \sites: the website gave \NumWebsiteHostASes\ host ASes for \NumSiteWebsiteHostAS\ \sites, and the traceroutes found \NumTRHostASes\ host ASes for another \NumSiteTRHostAS\ \sites.
+For \NumTRHostASDiffASOnWebsite\ of the \NumsSiteTRHostASOnWebsite\ \sites\ for which we found a host AS using both methods, the host ASes were different; in this case we used the host AS given on the AS112 website.
+A total of \NumSitesWithMultipleHostAS\% of \sites\ have several host ASes, with one \MaxHostASesPerSiteOperator\ \site\ having \MaxHostASesPerSite\ host ASes.
+\TopHostASName\ hosts the most \sites\ (\TopHostASSites), followed by \SecondHostASName\ (\SecondHostASSites\ \sites).
+Most \sites\ aren't directly accessible to clients within their own AS: of the \NumVPsWithKnownHostAS\ VPs that query a \site\ with a known host AS, only \PercentVPsInAnyHostAS\% are in the host AS of any \site, and only \PercentVPsInHostAS\% also query that \site.
+
+
+The median \site\ is queried from VPs in \MedianClientASesOfSite\ ASes, but some \sites\ are queried from hundreds of ASes (Table~\ref{tab:top_10_sites_by_client_asns_with_hull_size}). A log-log complementary cumulative distribution plot, omitted due to space constraints, is suggestive of a heavy-tailed popularity distribution but available data is insufficient to confirm~\cite{downeyLognormalParetoDistributions2005}.
+
+
+To measure geographic spread of the VPs querying \sites\ and the extent queries come from widely distributed networks, we consider the \textit{convex hull}.
+For the \PercentSitesWithConvexHull\% of \sites\ queried from \textgreater 2 locations we project VP coordinates onto an Azimuthal Equidistant Projection, centred on their mean coordinate, determine which VPs bound their convex hull, and calculate the area of the hull on the globe (Appendix~\ref{sec:convex}).
+While the hull area could be skewed by outlier VPs, we don't know the true distribution of clients in the hull, so we use it to approximate client spread.
+Most convex hulls are small, with a median area similar to \CountrySimilarToMedianHull\ \cite{WorldBankOpen}.
+The smallest hull is \MinConvexHullArea $km^{2}$; the largest, for a \MaxConvexHullOperator\ \site, covers \MaxConvexHullPercentEarth\% of Earth~\cite{miloBioNumbersDatabaseKey2010} (Fig.~\ref{fig:largest-convex-hull-map}).
+The \sites\ that are queried by the most ASes have large hulls (Table~\ref{tab:top_10_sites_by_client_asns_with_hull_size}), which is indicative of routing inefficiency, and possible anycast polarisation~\cite{mouraOldGoldProspecting2022}.
+These \sites\ draw in many clients (correlation between hull size and number of VPs querying a \site\ is \CorrHullSizeNumClients), diverting them from more local AS112 \sites, leading to instability if the large AS112 \site\ fails.
+Large hulls don't appear to increase response time: convex hull area and average response time (measured by RIPE Atlas) per \site\ are only weakly correlated (Pearson correlation coefficient \CorrHullSizeResponseTime).
+However, \sites\ with large hulls are in areas with many VPs, so many VPs in the hull are close to the \site\ (Table~\ref{tab:top_10_sites_by_client_asns_with_hull_size}), and
+the number of clients on the geographic periphery of the hull may be larger.
+
+
+
+
+
+\begin{figure*}[t]
+  \centering
+  \subfloat[Largest convex hull (shaded)] {%
+    \includegraphics[width=0.36\columnwidth]{papers/images/geo_net/all_as112/largest_convex_hull_map.pdf}
+  \label{fig:largest-convex-hull-map}}
+  \hspace{1cm}
+  \subfloat[AS Path Length Distribution] {%
+    \includegraphics[width=0.36\columnwidth]{papers/images/geo_net/ripe_tr/as_path_length_histogram.pdf}
+  \label{fig:as-path-length-histogram}}
+    \caption{Largest convex hull and AS path length distribution}
+\end{figure*}
+
+\begin{table}[t]
+  \small
+  \centering
+  \caption{Top 10 \sites, by number of VP ASes}
+  \label{tab:top_10_sites_by_client_asns_with_hull_size}
+  \input{papers/tables/top_10_sites_by_client_asns_with_hull_size.tex}
+\end{table}
+
+
+Finally, we consider the AS path length.
+Using RIPE Stat, we determine the AS of each traceroute hop, counting repeated ASes as one (i.e., B B * C * C $\rightarrow$ B * C with path length 3).
+The average length is \MeanASPathLength\ ASes, but some paths are noticeably longer (Fig. \ref{fig:as-path-length-histogram}); those ASes could benefit from AS112 deployment. 
+
+
+
+%==================================================================================================
+\section{Comparing AS112 and the Root}
+\label{sec:comparison}
+
+The DNS root servers are run by 12 independent organisations, some of which (e.g. K-root \cite{Kroot} and F-root \cite{consortiumHostingFRootNode2023}) allow volunteers to apply to run a \site.
+However, while the placement of some DNS root servers is known to be sub-optimal~\cite{kochAnycastContextTale2021}, it is more coordinated than the placement of AS112 \sites, which are run by an unlimited number of organisations that might not be aware of each other.
+In the following, we compare the placement of AS112 \sites\ and the 13 DNS root server \deployments, considering distance, response time, amount of queries sent across borders (\S\ref{sec:distance}), and distance inflation (\S\ref{sec:distance-inflation}).
+While AS112 mainly diverts queries from the \domain{in-addr.arpa} servers, it also prevents queries for \domain{home.arpa} and \domain{service.arpa} from reaching the \domain{arpa} nameservers, which are currently served by 12 of the 13 root letters (note that initial queries will still reach the root/\domain{arpa} servers to retrieve the parent NS records, but subsequent queries will only go to AS112).
+Additionally, comparing AS112 to the more carefully planned root provides an insight into the effectiveness of unplanned anycast deployments.
+
+\begin{table}
+\small
+\centering
+  \caption{Number of queries and \sites\ in the root dataset}
+\label{tab:root-query-dataset}
+\begin{tabular}{@{}llll|l|l|l|l|l|l|l|l|l|l|l|l|l@{}}
+\toprule
+         & \textbf{Probes}   & \textbf{Answers}      & \textbf{\sites\ }      & \textbf{A}           & \textbf{B}           & \textbf{C}           & \textbf{D}           & \textbf{E}           & \textbf{F}           & \textbf{G}     &     \textbf{H}     &       \textbf{I}      &        \textbf{J}  &         \textbf{K}      &      \textbf{L}     &       \textbf{M} \\ \midrule
+    IPv4 & \NumPrbsRootFour\ & \NumQueriesRootFour\  & \RootFourTotalSites\   & \RootFourARootSites\ & \RootFourBRootSites\ & \RootFourCRootSites\ & \RootFourDRootSites\ & \RootFourERootSites\ & \RootFourFRootSites\ & \RootFourGRootSites\ & \RootFourHRootSites\ & \RootFourIRootSites\ & \RootFourJRootSites\ & \RootFourKRootSites\ & \RootFourLRootSites\ & \RootFourMRootSites\ \\
+    IPv6 & \NumPrbsRootSix\  & \NumQueriesRootSix\   & \RootSixTotalSites\    & \RootSixARootSites\  & \RootSixBRootSites\  & \RootSixCRootSites\  & \RootSixDRootSites\  & \RootSixERootSites\  & \RootSixFRootSites\  & \RootSixGRootSites\  & \RootSixHRootSites\  & \RootSixIRootSites\  & \RootSixJRootSites\  & \RootSixKRootSites\  & \RootSixLRootSites\  & \RootSixMRootSites\ \\ \bottomrule
+\end{tabular}
+\end{table}
+
+
+
+Every four minutes, RIPE Atlas probes send \texttt{CHAOS TXT hostname.bind} queries directly to the 13 root servers \cite{BuiltinMeasurementsRIPE}.
+Root server operators encode the \site\ location in their responses using airport codes (e.g., \texttt{c01.prg.eroot} for a E-root \site\ in Prague) or a custom mapping \cite{RootServerTechnical,steurerRootsGoDeep2024}, enabling us to geolocate the \site.
+
+
+
+We consider IPv4 and IPv6 \domain{hostname.bind} queries to the root servers sent in the same hour as RIPE Atlas \domain{hostname.as112.arpa} queries, from probes that sent \domain{hostname.as112.arpa} or \domain{hostname.as112.net} queries in the same address family
+(one response per address family, probe and root letter, excluding probes receiving errors or abnormal responses~\cite{nosykInterceptInjectDNS2023}).
+We assume responses from the same root letter encoding the same location come from the same \site.
+As in~\S\ref{sec:survey-of-as112}, we do not exclude the \PercentRootQueriesTooFast\% of root responses whose geolocation violates speed-of-light constraints.
+Table \ref{tab:root-query-dataset} summarises the root dataset.
+
+
+
+
+
+%--------------------------------------------------------------------------------------------------
+\subsection{Distance, Response Time, and Geographic Reach}
+\label{sec:distance}
+
+
+
+
+Root server deployments are planned but may be resource constrained, AS112 deployment is uncoordinated but potentially larger in scope. We compare the distance and response time from our VPs to the AS112 and root \sites.
+Distance, also considered in similar studies~\cite{calderAnalyzingPerformanceAnycast2015,saratUseAnycastDNS2006,liuTwoDaysLife2007,liInternetAnycastPerformance2018}, gives a lower bound on latency (due to the speed of light~\cite{saratUseAnycastDNS2006}) and shows how the VPs are distributed relative to the \sites.
+AS112 queries are not generally latency sensitive, but comparing response times lets us compare the real-world performance of AS112 to the root.
+
+We count each \{VP, \site \} pair once, and only use response times from RIPE Atlas (open resolver response times are inflated since they include the path from the measurement host to the resolver).
+Most probes sent multiple queries to the same \site\ (\S\ref{sec:survey-of-as112}), and we take the average of those response times.
+
+\begin{figure*}[t!]
+    \centering
+    \subfloat[Response Times]{%
+        \includegraphics[width=0.3\textwidth]{papers/images/geo_net/all_as112_root/deployment_response_time_box_plot.pdf}
+    \label{fig:deployment_response_time_box_plot}}
+    \hspace{0.2cm}
+    \subfloat[Distances]{%
+        \includegraphics[width=0.3\textwidth]{papers/images/geo_net/all_as112_root/deployment_distance_box_plot.pdf}
+    \label{fig:deployment_distance_box_plot}}
+    \hspace{0.2cm}
+    \subfloat[Cross border AS112]{%
+        \includegraphics[width=0.3\textwidth]{papers/images/geo_net/all_as112/as112_percent_foreign_queries_cloropleth_map.pdf}
+    \label{fig:as112_percent_foreign_queries_cloropleth_map}}
+    \caption{Distances, response time, and country boundaries}
+\end{figure*}
+
+
+AS112 has \emph{lower} median response times and distances than the root servers.
+The median response time to the root is \RootMedianRT ms, for AS112 it is \RIPEMedianRT ms (\PercentDiffRTRootASOneOneTwo\% lower).
+The median distance between RIPE Atlas probes and the root is \RootMedianDistance km, the median distance between VPs and AS112 is \ASOneOneTwoMedianDistance km (\PercentDiffDistanceRootASOneOneTwo\% difference).
+Response times (Fig.~\ref{fig:deployment_response_time_box_plot}) and distances (Fig.~\ref{fig:deployment_distance_box_plot}) vary between root letters: \RootLowestRTLetter\ and \RootSecondLowestRTLetter-root have lower median response time (\RootLowestRTByLetter ms, \RootSecondLowestRTByLetter ms) and distance (\MedianDistanceLowestRTLetter km, \MedianDistanceSecondLowestRTLetter km) than AS112.
+The better AS112 performance is partly due to the prevalence of Cloudflare; non-Cloudflare \sites\ have lower median response time (\RIPEMedianRTNoCloudflare ms) but higher median distance (\ASOneOneTwoMedianDistanceNoCloudflare km) than the root.
+As of 2023, 76\% of F-root \sites\ are hosted by Cloudflare \cite{consortiumStateFRoot2023}, which explains its performance.
+Still, this shows that uncoordinated deployment \emph{at scale} performs well.
+
+
+Queries that leak to AS112 may contain sensitive device names or configuration details~\cite{bromirskiBezpieczenstwoSieciKontekscie2024}.
+Failing to handle these locally, particularly sending them across borders, could present a privacy issue.
+We find \ASOneOneTwoForeignQueries\% of AS112 queries were sent across borders, compared to \RootForeignQueries\% of root queries, showing AS112 is more effective at handling queries locally.
+However, AS112 has more \sites\ than \MaxRootSitesLetter-root (the largest root letter we found), and only \MaxRootForeignQueries\% of \MaxRootSitesLetter-root queries cross borders, so the number of AS112 queries crossing borders is high.
+Queries cross borders more in areas with low coverage (Fig.~\ref{fig:as112_percent_foreign_queries_cloropleth_map}, \S\ref{sec:geographic-distribution}), though this may be skewed by low data availability in, e.g., China (\S\ref{sec:geographic-distribution}).
+These areas could benefit from more AS112 \sites, particularly as only \ASOneOneTwoForeignQueriesNeighbouringCountryPercent\% of queries that cross borders are answered in a neighbouring country (only \ASOneOneTwoForeignQueriesSameSubRegionPercent\% in the same UN subregion).
+
+
+%--------------------------------------------------------------------------------------------------
+\subsection{Distance Inflation}
+\label{sec:distance-inflation}
+
+
+
+To determine how well-placed the AS112 and root \sites\ are relative to each probe, we consider the distances between each RIPE Atlas probe and the AS112 and root \sites\ it queries.
+We define the \emph{Normalised Distance Score} ($\overline{D}$) as:
+\begin{equation}
+    \overline{D} = \frac{(D_\mathrm{AS112} - D_\mathrm{Root\Downarrow})}{(D_\mathrm{Root\Uparrow} - D_\mathrm{Root\Downarrow})}
+\end{equation}
+where $D_\mathrm{AS112}$ is the distance to the furthest AS112 \site\ queried
+by the probe, and $D_\mathrm{root\Uparrow}$ and $D_\mathrm{root\Downarrow}$
+are the distance to the furthest and closest queried root \site.
+This sets the distance to the closest and furthest root to 0 and 1, and maps the distance to AS112 into that interval.
+We consider the furthest AS112 \site\ as \PercentPrbsOneServerRIPEConcat\% of probes only queried one \site, for the others this is the maximum $\overline{D}$.
+
+
+
+
+
+Most AS112 \sites\ are well placed: for \PercentPrbsNDSLTEQZero\% of probes, the distance to AS112 is less than, or equal to, the minimum distance to the root, while for another \PercentPrbsNDSGTZeroLTEQOne\%, it is not more than the distance to the furthest root \site\ (Fig.~\ref{fig:normalised_distance_score_scatterplot}).
+Many cases where AS112 is further away than any root server ($\overline{D} > 1$) occur when routing to AS112 doesn't choose the closest \site.
+If the probes with $\overline{D} > 1$ queried the closest AS112 \site, they would have an average $\overline{D}$ of \NDSGTOneMeanOptimalNDS.
+
+
+We define \emph{distance inflation} as the difference between the distance to the \site\ queried by a VP and the closest \site~ (similar to \cite{liuTwoDaysLife2007,saratUseAnycastDNS2006}).
+Unlike \cite{ballaniMeasurementbasedDeploymentProposal2006,deoliveiraschmidtAnycastLatencyHow2017,liangMeasuringQueryLatency2013,liInternetAnycastPerformance2018,kochAnycastContextTale2021,saratUseAnycastDNS2006}, we consider distance and not latency inflation: measuring latency inflation requires the unicast addresses of the \sites\ (to measure the latencies to specific \sites), which are not always known.
+AS112 has a median distance inflation of \ASOneOneTwoMedianDistInflation km, for the root it varies~\cite{liuTwoDaysLife2007,liInternetAnycastPerformance2018,kochAnycastContextTale2021} from \RootLetterGreatestInflationMedian km (\RootLetterGreatestInflation-root) to 0km (\LettersZeroInflation -root) (Fig.~\ref{fig:prb_as112_root_distance_inflation_cdf_per_letter}).
+The distance to AS112 could be decreased: only \PercentASOneOneTwoAccessingClosest\% of VPs query the closest AS112 \site, compared to \MinPercentRootAccessingClosest\% for \MinPercentRootAccessingClosestLetter-Root and \MaxPercentRootAccessingClosest\% for \MaxPercentRootAccessingClosestLetter-Root.
+If every VP queried the closest AS112 \site, the median \textit{distance} would be \ASOneOneTwoIdealMedianDist km.
+Despite the more systematic deployment of the root, \PercentPrbsCloserToASOneOneTwo \% of RIPE Atlas probes are closer to an AS112 \site\ than to any root \site.
+
+\begin{figure*}[t]
+  \centering
+    \subfloat[Normalised Distance Score for all probes]{%
+        \includegraphics[width=0.48\columnwidth]{papers/images/geo_net/all_as112_root/normalised_distance_score_scatterplot.pdf}
+    \label{fig:normalised_distance_score_scatterplot}}
+    \hspace{0.1cm}
+    \subfloat[Distance inflation for AS112 and root]{%
+        \includegraphics[width=0.48\columnwidth]{papers/images/geo_net/all_as112_root/prb_as112_root_distance_inflation_cdf_per_letter.pdf}
+    \label{fig:prb_as112_root_distance_inflation_cdf_per_letter}}
+    \caption{Normalised Distance Score and distance inflation}
+\end{figure*}
+
+
+Smaller anycast networks often have lower distance inflation because queries are less likely to go to suboptimal \sites~\cite{saratUseAnycastDNS2006,deoliveiraschmidtAnycastLatencyHow2017,liInternetAnycastPerformance2018,kochAnycastContextTale2021}; AS112 might have higher distance inflation because it has more \sites\ (\ASOneOneTwoNumSites) than any root letter (Table \ref{tab:root-query-dataset}).
+Inflation also varies between AS112 operators: for \PercentOperatorsNoInflation\% there is no distance inflation;
+\PercentOperatorsInflationGTThousand\% of operators have mean distance inflation $>1000$km.
+Thus, while AS112 \sites\ are well placed, compared to the root, providing access to the geographically closest \site\ would further decrease distances.
+
+
+%==================================================================================================
+\section{Related Work}
+\label{sec:related-work}
+
+Fan \etal~\cite{fanEvaluatingAnycastDomain2013} compared \texttt{CHAOS TXT} query accuracy (\S\ref{sec:comparison}) with \domain{hostname.as112.arpa}, while Ballini \etal~\cite{ballaniMeasurementbasedDeploymentProposal2006} compared anycast characteristics of F-root, J-root and AS112.
+Unlike our work, these studies don't consider AS112 deployment characteristics such as operators and location.
+Others studied dynamic updates sent to AS112~\cite{broidoSpectroscopyPrivateDNS2003,broidoWindowsPrivateDNS2006}, or sensitive information in AS112 queries~\cite{bromirskiBezpieczenstwoSieciKontekscie2024}.
+An informal measurement by the AS112 project in 2012 also counted the number of \sites~\cite{HowManyPublic2012}.
+
+Anycast characteristics of root servers, \eg catchments \cite{liuTwoDaysLife2007}, latency \cite{deoliveiraschmidtAnycastLatencyHow2017,liangMeasuringQueryLatency2013,saratUseAnycastDNS2006}, stability \cite{weiDoesAnycastHang2018,saratUseAnycastDNS2006} and inflation \cite{liInternetAnycastPerformance2018,kochAnycastContextTale2021,saratUseAnycastDNS2006}, are frequently studied.
+Other targets include CDNs \cite{kochAnycastContextTale2021,mcquistinTamingAnycastWild2019,calderAnalyzingPerformanceAnycast2015}, cloud providers \cite{mouraCloudingInternetHow2020}, TLD servers \cite{liangMeasuringQueryLatency2013,saratUseAnycastDNS2006} and public resolvers \cite{devriesPassiveObservationsLarge2018}.
+Like our work, \cite{calderMappingExpansionGoogles2013} studies client and server locations, but for a non-anycast CDN.
+We use DNS queries to find \sites, other anycast measurements use ping \cite{cicaleseFistfulPingsAccurate2015,cicaleseCharacterizingIPv4Anycast2015,cicaleseLongitudinalStudyIP2018}, TCP logs \cite{mouraOldGoldProspecting2022}, or use \sites\ as measurement hosts~\cite{devriesBroadLoadawareAnycast2017,sommeseMAnycast2UsingAnycast2020}.
+
+
+%%==================================================================================================
+\section{Conclusions}
+\label{sec:conclusions}
+We studied the deployment of AS112, finding \ASOneOneTwoNumSites\ \sites, significantly more than past studies~\cite{HowManyPublic2012,fanEvaluatingAnycastDomain2013}.
+While these \sites\ are run by \ASOneOneTwoNumOperators\ operators (\S\ref{sec:as112-operators}), one operator is queried by \TopOperatorClientShare\% of VPs.
+The median distance that AS112 queries travel is \PercentDiffDistanceRootASOneOneTwo\% lower than root queries, with \PercentDiffRTRootASOneOneTwo\% lower response times (\S\ref{sec:distance}).
+Still, geographic and network diversity could be improved: AS112 is mainly deployed in Europe, North America and Oceania, only \PercentVPsInAnyHostAS\% of VPs are in an AS that is connected to AS112, and \ASOneOneTwoForeignQueries\% of AS112 queries are sent to different countries.
+Future work will study differences in IPv4 and IPv6 AS112 queries; determine the quantity and source of AS112 queries (similar to \cite{broidoSpectroscopyPrivateDNS2003,broidoWindowsPrivateDNS2006}), and query privacy.
+
+
+%==================================================================================================
+\appendix
+\section{Ethical Considerations}
+\label{sec:ethics}
+
+We use the RIPE Atlas measurement platform to collect DNS responses from, and
+latency measurements to, publicly available servers. In some cases the information in
+the \texttt{TXT} records returned in response to queries for
+\domain{hostname.as112.arpa} and \domain{hostname.as112.net}
+contains personal information (e.g., the name of a contact person for the
+\site). While this data has been made publicly available by the \site\ operator, we treat
+it as confidential.
+
+We also make queries to a list of open recursive resolvers, derived from a Censys scan~\cite{durumericSearchEngineBacked2015}.
+While these queries were made without prior approval from the resolver operator,
+we minimised any potential impact that the additional traffic might have.
+Queries were strictly rate-limited, to one query per second, and were spread
+evenly over time to avoid traffic spikes. The additional
+traffic that our study has generated toward these open resolvers is
+negligible, and we do not expect it to have any operational impact.
+
+Advice was sought about this study from our institution's research ethics
+committee, who stated that approval was not required.
+
+%==================================================================================================
+\section{Comparing \domain{.arpa} and \domain{.net} Responses}
+\label{sec:appendix-arpa-vs-net}
+
+As discussed in \S\ref{sec:survey-of-as112}, \NumPrbsArpaNetDiffServerFour\ probes 
+in IPv4 (\NumPrbsArpaNetDiffServerSix\ 
+IPv6) received different responses for \domain{hostname.as112.arpa} and \domain{hostname.as112.net} queries to the same nameserver.
+\NumQueriesArpaNetDiffServerFourSameOrgLocation/\NumQueriesArpaNetDiffServerFour\ such IPv4 responses (\NumQueriesArpaNetDiffServerSixSameOrgLocation/\NumQueriesArpaNetDiffServerSix\ IPv6) encode the same operator and location, with formatting differences.
+Another \NumQueriesArpaNetDiffServerFourRelatedOrg\ IPv4 responses (\NumQueriesArpaNetDiffServerSixRelatedOrg\ IPv6) come from the same operator in a different location, or a related operator (\ie NIX.CZ and NIX.SK), possibly due internal routing decisions.
+
+To determine whether the remaining \NumQueriesArpaNetDiffServerFourUnexplained\ IPv4 queries (\NumQueriesArpaNetDiffServerSixUnexplained\ IPv6) go to different \sites\ due to anycast flaps,
+we re-ran the IPv4 \domain{hostname.as112.arpa} and \domain{hostname.as112.net} queries on the \NumPrbsArpaNetDiffServerFourUnexplained\ probes in this set, twice, $\sim$90min apart.
+Of the \NumPrbsArpaNetCompMerged\ probes that participated, \NumPrbsArpaNetCompDiffAlwaysInconsistent\ no longer received inconsistent responses from the nameservers that previously gave inconsistent results (for \NumPrbsArpaNetCompDiffSometimesInconsistent\ probes the result differs depending on the nameserver).
+Here the difference could be caused by anycast flaps or unstable routing.
+We leave explaining why the remaining \NumPrbsArpaNetCompDiffUnexplained\ probes consistently received different responses for future work.
+
+
+%==================================================================================================
+\section{Nameserver Impact on AS112 Site Choice}
+\label{sec:appendix-multi-server-probes}
+
+
+Queries to \domain{blackhole-{1,2}.iana.org}, \domain{prisoner.iana.org} and \domain{blackhole.as112.arpa} are mostly routed to the same \site\ (\PercentPrbsOneServerDSOneFour\% for IPv4 and \PercentPrbsOneServerDSOneSix\% for IPv6 queries, see \S\ref{sec:survey-of-as112}).
+Of the probes whose queries for \domain{hostname.as112.arpa} reach multiple \sites\ in IPv4, \NumPrbsDiffFourDistinctOrgs\% reach \sites\ run by different operators (\NumPrbsDiffSixDistinctOrgs\% in IPv6), indicating the query is not being load balanced between \sites\ run by the same operator.
+Rather, the cause seems to be a lack of DNAME adoption, anycast flaps/routing instability, or differing BGP announcements.
+Note that this section only considers \domain{hostname.as112.arpa} queries, sent by probes that successfully queried all four nameservers.
+
+\pb{DNAME adoption}%
+\NumPrbsvFourBlackholeServerIDPartitionNoDNAME\ IPv4 probes (\NumPrbsvSixBlackholeServerIDPartitionNoDNAME\ IPv6) reach the same \site\ when querying \domain{blackhole-1.iana.org}, \domain{blackhole-2.iana.org} and \domain{prisoner.iana.org} (the \textit{direct delegation nameservers}), but a different \site\ when querying \domain{blackhole.as112.arpa}, because the \site\ they query for the direct delegation nameservers doesn't support DNAME \cite{ableyAS112RedirectionUsing2015}.
+If a \site\ doesn't announce the prefix for \domain{blackhole.as112.arpa}, then these queries will go to a different \site.
+We assume a \site\ supports DNAME if it responds to \domain{hostname.as112.arpa} or \domain{hostname.as112.net} queries sent to \domain{blackhole.as112.arpa}, in IPv4 or IPv6.
+
+
+
+\pb{Anycast flaps}%
+The remaining \NumPrbsvFourDirectDelegationDNAMEEnabled\ IPv4 probes (\NumPrbsvSixDirectDelegationDNAMEEnabled\ IPv6) queried at least one DNAME \site\ when querying direct delegation nameservers.
+To determine if they query multiple \sites\ due to anycast flaps or routing instability, we repeat the IPv4 and IPv6 \domain{hostname.as112.arpa} measurements for these probes after 1-3 days.
+\NumPrbsDiffFourRepeat\ IPv4 and \NumPrbsDiffSixRepeat\ IPv6 probes participated in these measurements.
+In IPv4, \NumPrbsDiffFourRepeatNoMultServer\ probes no longer queried multiple \sites\ (\NumPrbsDiffSixRepeatNoMultServer\ in IPv6).
+Of the \NumPrbsDiffFourRepeatMultServer\ IPv4 probes that still queried multiple \sites, \NumPrbsDiffFourRepeatMultServerDifferent\  queried a different set of \sites\ than before (\NumPrbsDiffSixRepeatMultServerDifferent\ of \NumPrbsDiffSixRepeatMultServer\ probes in IPv6).
+Thus, for \NumPrbsDiffFourAnycastFlaps\ probes in IPv4 and \NumPrbsDiffSixAnycastFlaps\ probes in IPv6, the difference is likely due to anycast flaps or other routing instability.
+
+\pb{BGP Announcements}%
+Some probes consistently queried one \site\ for the direct delegation nameservers and another for \domain{blackhole.as112.arpa}, but not due to DNAME or anycast flaps.
+The direct delegation nameservers use a different anycast prefix than \domain{blackhole.as112.arpa}, so the probes' ASes might receive the announcements for the two prefixes from different ASes.
+We run traceroutes to all four nameservers, using \DiffFourConsistentBlackholePartitionNoDNAMEExplanation\ IPv4 probes (\DiffSixConsistentBlackholePartitionNoDNAMEExplanation\ IPv6) that fit this category.
+We determine the last AS before AS112 (final AS for unsuccessful traceroutes) using RIPE Stat \cite{RIPEstat}.
+For \NumPrbsRepeatFourBlackholePartitionASOrigin/\DiffFourConsistentBlackholePartitionNoDNAMEExplanation\ IPv4 probes (\NumPrbsRepeatSixBlackholePartitionASOrigin/\DiffSixConsistentBlackholePartitionNoDNAMEExplanation\ IPv6), this AS is the same in paths to the direct delegation nameservers, but different for \domain{blackhole.as112.arpa}, suggesting the prefix for \domain{blackhole.as112.arpa} is announced by a different AS.
+
+
+%==================================================================================================
+\section{Convex Hull Calculation}
+\label{sec:convex}
+
+\begin{figure}[t]
+  \includegraphics[width=0.75\linewidth]{papers/images/geo_net/all_as112/convex_hull_example_map.pdf}
+  \caption{Process to calculate the convex hull area.}
+  \label{fig:convex-hull-example-map}
+\end{figure}
+
+As shown in Fig. \ref{fig:convex-hull-example-map}, to determine the convex hull (\S\ref{sec:network-distribution}) we project the VP coordinates onto an Azimuthal Equidistant Projection, centred on their mean coordinate, determine which VPs bound the convex hull, and calculate the area of the hull on Earth (modelling Earth as a perfect sphere).
+
+%==================================================================================================
+%\newpage
+\bibliographystyle{MathPhySci}
+\bibliography{as112-paper}
+
+%==================================================================================================
+\textbf{Acknowledgements}
+This research was partly funded by the University of Glasgow School of Computing Science Minerva Scholarship.
+
+\textbf{Disclosure of Interests}
+The authors have no competing interests to declare that are relevant to the content of this article.
+
+
+%==================================================================================================
+\end{document}
+% vim: set ts=2 sw=2 tw=0 et ai:
+

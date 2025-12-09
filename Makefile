@@ -1,0 +1,1009 @@
+#=================================================================================================
+#MAKEFILE for PAM 2026 paper Black Holes and Prisoners: Understanding AS112 Deployment Characteristics
+#based on
+# Generic Makefile for a research paper
+#
+# Colin Perkins <csp@csperkins.org>
+# Copyright (C) 2016-2024 University of Glasgow
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions # are met:
+#
+# 1. Redistributions of source code must retain the above copyright notice,
+#    this list of conditions and the following disclaimer.
+#
+# 2. Redistributions in binary form must reproduce the above copyright notice,
+#    this list of conditions and the following disclaimer in the documentation
+#    and/or other materials provided with the distribution.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+# AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+# IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+# ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+# LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+# CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+# SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+# INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+# CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+# ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+# POSSIBILITY OF SUCH DAMAGE.
+#
+# =================================================================================================
+# Configuration for the project
+#
+# The goal of this Makefile is to build one or more research papers in PDF
+# format from a set of TeX files and supporting scripts.
+
+# Tools to build before the PDF files. This is a list of executable files in
+# the bin/ directory:
+TOOLS := 
+
+
+# The main PDF files to build, each of which should have a corresponding .tex
+# file. Do not include PDF files for any figures here.
+PDF_FILES := papers/as112-paper.pdf
+
+# The TeX files from which main PDF is generated. This assumes that each PDF
+# file has a single corresponding TeX file. If you use \input to incorporate
+# other TeX files, they'll be automatically added to the dependencies by the
+# "Include dependency information for PDF files" rule below, so you don't need
+# to add them here.
+TEX_FILES := $(PDF_FILES:%.pdf=%.tex)
+
+# =================================================================================================
+# Master build rule:
+all: check-make git-revision $(TOOLS) $(PDF_FILES) 
+
+# This Makefile requires GNU make:
+check-make:
+	$(if $(findstring GNU Make,$(shell $(MAKE) --version)),,$(error Not GNU make))
+
+# Record the git revision for the repository. This is a real file but is marked
+# as .PHONY above so the recipe always executes. The bin/git-revision.sh script
+# only writes to the output file if the revision has changed.
+git-revision: bin/git-revision.sh
+	@sh bin/git-revision.sh $@
+
+# =================================================================================================
+# Generic rules to build PDF files and figures:
+FIGURES := papers/images/geo_net/all_as112/top_10_operators.pdf \
+    papers/images/geo_net/all_as112/deployment_categories.pdf \
+	papers/images/geo_net/all_as112/open_resolver_locations.pdf \
+    papers/images/geo_net/all_as112_recursive/as112_server_distribution.pdf \
+    papers/images/geo_net/all_as112/largest_convex_hull_map.pdf \
+	papers/images/geo_net/ripe_tr/as_path_length_histogram.pdf \
+    papers/images/geo_net/all_as112_root/deployment_response_time_box_plot.pdf \
+    papers/images/geo_net/all_as112_root/deployment_distance_box_plot.pdf \
+    papers/images/geo_net/all_as112/as112_percent_foreign_queries_cloropleth_map.pdf \
+    papers/images/geo_net/all_as112_root/normalised_distance_score_scatterplot.pdf \
+    papers/images/geo_net/all_as112_root/prb_as112_root_distance_inflation_cdf_per_letter.pdf \
+    papers/images/geo_net/all_as112/convex_hull_example_map.pdf
+
+TABLES := papers/tables/subregion_as112_per_1m.tex \
+		papers/tables/top_10_sites_by_client_asns_with_hull_size.tex
+
+papers/as112-paper.pdf: $(FIGURES) $(TABLES) papers/document_vars.tex
+
+# Pattern rules to build a PDF file. The assumption is that each PDF file 
+# is built from the corresponding .tex file.
+%.pdf: %.tex bin/latex-build.sh
+	@sh bin/latex-build.sh $<
+	@perl bin/check-for-duplicate-words.perl $<
+	@sh bin/check-for-todo.sh $<
+	@sh bin/check-for-ack.sh  $<
+
+# Include dependency information for PDF files. The bin/latex-build.sh
+# script will generate this as needed. This ensures that the Makefile
+# knows to try to build any PDF or TeX files included by the main TeX
+# files.
+-include $(TEX_FILES:%.tex=%.dep)
+
+
+#DATASET DOWNLOADS
+#TODO: CHANGE THESE TO APPROPRIATE FILENAMES 
+
+#this is generated by scripts/measurements/get_all_probes.py, and creates a file datasets/all_probes_{current_date}.csv (e.g. datasets/all_probes_31_09_2025.csv). Enter this filename here first.
+ALL_PROBES =
+
+#this is a download of AS112.org, created by curl (see below). Change this to a descriptive name, e.g. datasets/website_operator_listing_<date>.html (datasets/website_operator_listing_15_09_25.csv).
+WEBSITE_OPERATOR_LISTING = 
+
+#this is a listing of IXPs based on WEBSITE_OPERATOR_LISTING. Change this to an appropriate filename, e.g. datasets/as112-org-ixps-15-09-25.csv
+AS112_ORG_IXPS = 
+
+#this is a listing of operators based on WEBSITE_OPERATOR_LISTING. Change this to an appropriate filename, e.g. datasets/as112-org-ops-15-09-25.csv
+AS112_ORG_OPS = 
+
+#Change this to a download of the anycast census at a time close to when you do the measurements, and give it a descriptive name, e.g datasets/anycast_census_2025-09-10_v4.parquet
+ANYCAST_CENSUS = 
+$(ANYCAST_CENSUS):
+	curl --retry 3 https://raw.githubusercontent.com/ut-dacs/anycast-census/fceb1ce21a8a8307b5d3128e737994c445649d63/2025/09/10/IPv4.parquet > $@
+
+#this is used in make_document_vars.txt. Currently uses values from 2023. If running this much later, newer population data might be available.
+datasets/population_data.csv:
+	mkdir tmp_pop
+	curl --retry 3 https://api.worldbank.org/v2/en/indicator/SP.POP.TOTL?downloadformat=csv > tmp_pop/pop.zip
+	unzip tmp_pop/pop.zip -d tmp_pop
+	tail +5 tmp_pop/API_SP.POP.TOTL_DS2*.csv > $@
+	rm -r tmp_pop
+
+
+#this is used in make_document_vars.txt. Currently uses values from 2022. If running this much later, newer data might be available.
+datasets/surface_area.csv:
+	mkdir tmp_surf
+	curl --retry 3 https://api.worldbank.org/v2/en/indicator/AG.SRF.TOTL.K2?downloadformat=csv > tmp_surf/surf.zip
+	unzip tmp_surf/surf.zip -d tmp_surf
+	tail +5 tmp_surf/API_AG.SRF.TOTL.K2_DS2*.csv > $@
+	rm -r tmp_surf
+
+datasets/GEODATASOURCE-COUNTRY-BORDERS.CSV:
+	curl --retry 3 https://raw.githubusercontent.com/geodatasource/country-borders/refs/heads/master/GEODATASOURCE-COUNTRY-BORDERS.CSV > $@
+
+
+#Change this download to a PeeringDB dump to close to when you do the measurements, and give it a descriptive name, e.g. datasets/peeringdb_2_dump_2025_09_14.json
+PEERINGDB_DUMP = 
+$(PEERINGDB_DUMP):
+	curl --retry 3 https://publicdata.caida.org/datasets/peeringdb/2025/09/peeringdb_2_dump_2025_09_14.json > $@
+
+
+#these files are automatically created by the traceroute parsing, to store mappings of networks to AS numbers. Give them descriptive names, e.g. datasets/net_to_asn_14_09_25.csv and datasets/not_found_ips_14_09_25.csv
+NET_TO_ASN = 
+NOT_FOUND_IPS = 
+#########################################################################
+
+#ROOT SERVER HOSTNAME.BIND DOWNLOAD (RIPE ATLAS BUILT IN MEASUREMENT)
+ROOT_SERVER_HOSTNAME_BIND_4 = data/root_server_hostname_bind/ipv4/a_root_hostname_bind_10309.json \
+                              data/root_server_hostname_bind/ipv4/b_root_hostname_bind_10310.json \
+                              data/root_server_hostname_bind/ipv4/c_root_hostname_bind_10311.json \
+                              data/root_server_hostname_bind/ipv4/d_root_hostname_bind_10312.json \
+                              data/root_server_hostname_bind/ipv4/e_root_hostname_bind_10313.json \
+                              data/root_server_hostname_bind/ipv4/f_root_hostname_bind_10304.json \
+                              data/root_server_hostname_bind/ipv4/g_root_hostname_bind_10314.json \
+                              data/root_server_hostname_bind/ipv4/h_root_hostname_bind_10315.json \
+                              data/root_server_hostname_bind/ipv4/i_root_hostname_bind_10305.json \
+                              data/root_server_hostname_bind/ipv4/j_root_hostname_bind_10316.json \
+                              data/root_server_hostname_bind/ipv4/k_root_hostname_bind_10301.json \
+                              data/root_server_hostname_bind/ipv4/l_root_hostname_bind_10308.json \
+                              data/root_server_hostname_bind/ipv4/m_root_hostname_bind_10306.json
+
+ROOT_SERVER_HOSTNAME_BIND_6 =  data/root_server_hostname_bind/ipv6/a_root_hostname_bind_11309.json \
+                               data/root_server_hostname_bind/ipv6/b_root_hostname_bind_11310.json \
+                               data/root_server_hostname_bind/ipv6/c_root_hostname_bind_11311.json \
+                               data/root_server_hostname_bind/ipv6/d_root_hostname_bind_11312.json \
+                               data/root_server_hostname_bind/ipv6/e_root_hostname_bind_11313.json \
+                               data/root_server_hostname_bind/ipv6/f_root_hostname_bind_11304.json \
+                               data/root_server_hostname_bind/ipv6/g_root_hostname_bind_11314.json \
+                               data/root_server_hostname_bind/ipv6/h_root_hostname_bind_11315.json \
+                               data/root_server_hostname_bind/ipv6/i_root_hostname_bind_11305.json \
+                               data/root_server_hostname_bind/ipv6/j_root_hostname_bind_11316.json \
+                               data/root_server_hostname_bind/ipv6/k_root_hostname_bind_11301.json \
+                               data/root_server_hostname_bind/ipv6/l_root_hostname_bind_11308.json \
+                               data/root_server_hostname_bind/ipv6/m_root_hostname_bind_11306.json
+ 
+
+data/root_server_hostname_bind/ipv4:
+	mkdir -p $@
+
+data/root_server_hostname_bind/ipv6:
+	mkdir -p $@
+
+
+#commands to download the measurements
+#TODO: change these timestamps to a 1h period during the time you did the hostname_arpa_v4 measurements (see below)
+#note: due to issues with the RIPE Atlas servers, these downloads sometimes fail and need to be re-tried manually
+START_TIME_V4 = 
+STOP_TIME_V4 = 
+##
+data/root_server_hostname_bind/ipv4/a_root_hostname_bind_10309.json: | data/root_server_hostname_bind/ipv4
+	curl --retry 3  'https://atlas.ripe.net/api/v2/measurements/10309/results/?start=$(START_TIME_V4)&stop=$(STOP_TIME_V4)&format=json' > $@
+
+data/root_server_hostname_bind/ipv4/b_root_hostname_bind_10310.json: | data/root_server_hostname_bind/ipv4
+	curl --retry 3  'https://atlas.ripe.net/api/v2/measurements/10310/results/?start=$(START_TIME_V4)&stop=$(STOP_TIME_V4)&format=json' > $@
+
+data/root_server_hostname_bind/ipv4/c_root_hostname_bind_10311.json: | data/root_server_hostname_bind/ipv4
+	curl --retry 3  'https://atlas.ripe.net/api/v2/measurements/10311/results/?start=$(START_TIME_V4)&stop=$(STOP_TIME_V4)&format=json' > $@
+
+data/root_server_hostname_bind/ipv4/d_root_hostname_bind_10312.json: | data/root_server_hostname_bind/ipv4
+	curl --retry 3  'https://atlas.ripe.net/api/v2/measurements/10312/results/?start=$(START_TIME_V4)&stop=$(STOP_TIME_V4)&format=json' > $@
+
+data/root_server_hostname_bind/ipv4/e_root_hostname_bind_10313.json: | data/root_server_hostname_bind/ipv4
+	curl --retry 3  'https://atlas.ripe.net/api/v2/measurements/10313/results/?start=$(START_TIME_V4)&stop=$(STOP_TIME_V4)&format=json' > $@
+
+data/root_server_hostname_bind/ipv4/f_root_hostname_bind_10304.json: | data/root_server_hostname_bind/ipv4
+	curl --retry 3  'https://atlas.ripe.net/api/v2/measurements/10304/results/?start=$(START_TIME_V4)&stop=$(STOP_TIME_V4)&format=json' > $@
+
+data/root_server_hostname_bind/ipv4/g_root_hostname_bind_10314.json: | data/root_server_hostname_bind/ipv4
+	curl --retry 3  'https://atlas.ripe.net/api/v2/measurements/10314/results/?start=$(START_TIME_V4)&stop=$(STOP_TIME_V4)&format=json' > $@
+
+data/root_server_hostname_bind/ipv4/h_root_hostname_bind_10315.json: | data/root_server_hostname_bind/ipv4
+	curl --retry 3  'https://atlas.ripe.net/api/v2/measurements/10315/results/?start=$(START_TIME_V4)&stop=$(STOP_TIME_V4)&format=json' > $@
+
+data/root_server_hostname_bind/ipv4/i_root_hostname_bind_10305.json: | data/root_server_hostname_bind/ipv4
+	curl --retry 3  'https://atlas.ripe.net/api/v2/measurements/10305/results/?start=$(START_TIME_V4)&stop=$(STOP_TIME_V4)&format=json' > $@
+
+data/root_server_hostname_bind/ipv4/j_root_hostname_bind_10316.json: | data/root_server_hostname_bind/ipv4
+	curl --retry 3  'https://atlas.ripe.net/api/v2/measurements/10316/results/?start=$(START_TIME_V4)&stop=$(STOP_TIME_V4)&format=json' > $@
+
+data/root_server_hostname_bind/ipv4/k_root_hostname_bind_10301.json: | data/root_server_hostname_bind/ipv4
+	curl --retry 3  'https://atlas.ripe.net/api/v2/measurements/10301/results/?start=$(START_TIME_V4)&stop=$(STOP_TIME_V4)&format=json' > $@
+
+data/root_server_hostname_bind/ipv4/l_root_hostname_bind_10308.json: | data/root_server_hostname_bind/ipv4
+	curl --retry 3  'https://atlas.ripe.net/api/v2/measurements/10308/results/?start=$(START_TIME_V4)&stop=$(STOP_TIME_V4)&format=json' > $@
+
+data/root_server_hostname_bind/ipv4/m_root_hostname_bind_10306.json: | data/root_server_hostname_bind/ipv4
+	curl --retry 3  'https://atlas.ripe.net/api/v2/measurements/10306/results/?start=$(START_TIME_V4)&stop=$(STOP_TIME_V4)&format=json' > $@
+
+#TODO: change these timestamps to a 1h period during the time you did the hostname_arpa_v6 measurements (see below)
+START_TIME_V6 = 
+STOP_TIME_V6 = 
+
+data/root_server_hostname_bind/ipv6/a_root_hostname_bind_11309.json: | data/root_server_hostname_bind/ipv6
+	curl --retry 3  'https://atlas.ripe.net/api/v2/measurements/11309/results/?start=$(START_TIME_V6)&stop=$(STOP_TIME_V6)&format=json' > $@
+
+data/root_server_hostname_bind/ipv6/b_root_hostname_bind_11310.json: | data/root_server_hostname_bind/ipv6
+	curl --retry 3  'https://atlas.ripe.net/api/v2/measurements/11310/results/?start=$(START_TIME_V6)&stop=$(STOP_TIME_V6)&format=json' > $@
+
+data/root_server_hostname_bind/ipv6/c_root_hostname_bind_11311.json: | data/root_server_hostname_bind/ipv6
+	curl --retry 3  'https://atlas.ripe.net/api/v2/measurements/11311/results/?start=$(START_TIME_V6)&stop=$(STOP_TIME_V6)&format=json' > $@
+	
+data/root_server_hostname_bind/ipv6/d_root_hostname_bind_11312.json: | data/root_server_hostname_bind/ipv6
+	curl --retry 3  'https://atlas.ripe.net/api/v2/measurements/11312/results/?start=$(START_TIME_V6)&stop=$(STOP_TIME_V6)&format=json' > $@
+
+data/root_server_hostname_bind/ipv6/e_root_hostname_bind_11313.json: | data/root_server_hostname_bind/ipv6
+	curl --retry 3  'https://atlas.ripe.net/api/v2/measurements/11313/results/?start=$(START_TIME_V6)&stop=$(STOP_TIME_V6)&format=json' > $@
+
+data/root_server_hostname_bind/ipv6/f_root_hostname_bind_11304.json: | data/root_server_hostname_bind/ipv6
+	curl --retry 3  'https://atlas.ripe.net/api/v2/measurements/11304/results/?start=$(START_TIME_V6)&stop=$(STOP_TIME_V6)&format=json' > $@
+
+data/root_server_hostname_bind/ipv6/g_root_hostname_bind_11314.json: | data/root_server_hostname_bind/ipv6
+	curl --retry 3  'https://atlas.ripe.net/api/v2/measurements/11314/results/?start=$(START_TIME_V6)&stop=$(STOP_TIME_V6)&format=json' > $@
+
+data/root_server_hostname_bind/ipv6/h_root_hostname_bind_11315.json: | data/root_server_hostname_bind/ipv6
+	curl --retry 3  'https://atlas.ripe.net/api/v2/measurements/11315/results/?start=$(START_TIME_V6)&stop=$(STOP_TIME_V6)&format=json' > $@
+
+data/root_server_hostname_bind/ipv6/i_root_hostname_bind_11305.json: | data/root_server_hostname_bind/ipv6
+	curl --retry 3  'https://atlas.ripe.net/api/v2/measurements/11305/results/?start=$(START_TIME_V6)&stop=$(STOP_TIME_V6)&format=json' > $@
+
+data/root_server_hostname_bind/ipv6/j_root_hostname_bind_11316.json: | data/root_server_hostname_bind/ipv6
+	curl --retry 3  'https://atlas.ripe.net/api/v2/measurements/11316/results/?start=$(START_TIME_V6)&stop=$(STOP_TIME_V6)&format=json' > $@
+	
+data/root_server_hostname_bind/ipv6/k_root_hostname_bind_11301.json: | data/root_server_hostname_bind/ipv6
+	curl --retry 3  'https://atlas.ripe.net/api/v2/measurements/11301/results/?start=$(START_TIME_V6)&stop=$(STOP_TIME_V6)&format=json' > $@
+
+data/root_server_hostname_bind/ipv6/l_root_hostname_bind_11308.json: | data/root_server_hostname_bind/ipv6
+	curl --retry 3  'https://atlas.ripe.net/api/v2/measurements/11308/results/?start=$(START_TIME_V6)&stop=$(STOP_TIME_V6)&format=json' > $@
+
+data/root_server_hostname_bind/ipv6/m_root_hostname_bind_11306.json: | data/root_server_hostname_bind/ipv6
+	curl --retry 3  'https://atlas.ripe.net/api/v2/measurements/11306/results/?start=$(START_TIME_V6)&stop=$(STOP_TIME_V6)&format=json' > $@
+
+#######################################################################################
+
+#root server locations from root-servers.org.
+#TODO: change this to the day for which you downloaded the IPv4 root server measurements above
+ROOT_SERVER_LOCATION_DAY = 
+ROOT_SERVER_LOCATION_MONTH = 
+ROOT_SERVER_LOCATION_YEAR = 
+ROOT_SERVER_LOCATION_FILES = datasets/root_server_locations/a-root.json \
+                             datasets/root_server_locations/b-root.json \
+                             datasets/root_server_locations/c-root.json \
+                             datasets/root_server_locations/d-root.json \
+                             datasets/root_server_locations/e-root.json \
+                             datasets/root_server_locations/f-root.json \
+                             datasets/root_server_locations/g-root.json \
+                             datasets/root_server_locations/h-root.json \
+                             datasets/root_server_locations/i-root.json \
+                             datasets/root_server_locations/j-root.json \
+                             datasets/root_server_locations/k-root.json \
+                             datasets/root_server_locations/l-root.json \
+                             datasets/root_server_locations/m-root.json
+
+datasets/root_server_locations:
+	mkdir -p $@
+
+datasets/root_server_locations/a-root.json: | datasets/root_server_locations
+	curl 'https://root-servers.org/archives/$(ROOT_SERVER_LOCATION_YEAR)/$(ROOT_SERVER_LOCATION_MONTH)/$(ROOT_SERVER_LOCATION_DAY)/a-root.json' > $@
+datasets/root_server_locations/b-root.json: | datasets/root_server_locations
+	curl 'https://root-servers.org/archives/$(ROOT_SERVER_LOCATION_YEAR)/$(ROOT_SERVER_LOCATION_MONTH)/$(ROOT_SERVER_LOCATION_DAY)/b-root.json' > $@
+datasets/root_server_locations/c-root.json: | datasets/root_server_locations
+	curl 'https://root-servers.org/archives/$(ROOT_SERVER_LOCATION_YEAR)/$(ROOT_SERVER_LOCATION_MONTH)/$(ROOT_SERVER_LOCATION_DAY)/c-root.json' > $@
+datasets/root_server_locations/d-root.json: | datasets/root_server_locations
+	curl 'https://root-servers.org/archives/$(ROOT_SERVER_LOCATION_YEAR)/$(ROOT_SERVER_LOCATION_MONTH)/$(ROOT_SERVER_LOCATION_DAY)/d-root.json' > $@
+datasets/root_server_locations/e-root.json: | datasets/root_server_locations
+	curl 'https://root-servers.org/archives/$(ROOT_SERVER_LOCATION_YEAR)/$(ROOT_SERVER_LOCATION_MONTH)/$(ROOT_SERVER_LOCATION_DAY)/e-root.json' > $@
+datasets/root_server_locations/f-root.json: | datasets/root_server_locations
+	curl 'https://root-servers.org/archives/$(ROOT_SERVER_LOCATION_YEAR)/$(ROOT_SERVER_LOCATION_MONTH)/$(ROOT_SERVER_LOCATION_DAY)/f-root.json' > $@
+datasets/root_server_locations/g-root.json: | datasets/root_server_locations
+	curl 'https://root-servers.org/archives/$(ROOT_SERVER_LOCATION_YEAR)/$(ROOT_SERVER_LOCATION_MONTH)/$(ROOT_SERVER_LOCATION_DAY)/g-root.json' > $@
+datasets/root_server_locations/h-root.json: | datasets/root_server_locations
+	curl 'https://root-servers.org/archives/$(ROOT_SERVER_LOCATION_YEAR)/$(ROOT_SERVER_LOCATION_MONTH)/$(ROOT_SERVER_LOCATION_DAY)/h-root.json' > $@
+datasets/root_server_locations/i-root.json: | datasets/root_server_locations
+	curl 'https://root-servers.org/archives/$(ROOT_SERVER_LOCATION_YEAR)/$(ROOT_SERVER_LOCATION_MONTH)/$(ROOT_SERVER_LOCATION_DAY)/i-root.json' > $@
+datasets/root_server_locations/j-root.json: | datasets/root_server_locations
+	curl 'https://root-servers.org/archives/$(ROOT_SERVER_LOCATION_YEAR)/$(ROOT_SERVER_LOCATION_MONTH)/$(ROOT_SERVER_LOCATION_DAY)/j-root.json' > $@
+datasets/root_server_locations/k-root.json: | datasets/root_server_locations
+	curl 'https://root-servers.org/archives/$(ROOT_SERVER_LOCATION_YEAR)/$(ROOT_SERVER_LOCATION_MONTH)/$(ROOT_SERVER_LOCATION_DAY)/k-root.json' > $@
+datasets/root_server_locations/l-root.json: | datasets/root_server_locations
+	curl 'https://root-servers.org/archives/$(ROOT_SERVER_LOCATION_YEAR)/$(ROOT_SERVER_LOCATION_MONTH)/$(ROOT_SERVER_LOCATION_DAY)/l-root.json' > $@
+datasets/root_server_locations/m-root.json: | datasets/root_server_locations
+	curl 'https://root-servers.org/archives/$(ROOT_SERVER_LOCATION_YEAR)/$(ROOT_SERVER_LOCATION_MONTH)/$(ROOT_SERVER_LOCATION_DAY)/m-root.json' > $@
+
+#######################################################################################
+
+#check which unicast addresses given on the as112.net respond to queries
+#COMMENTED OUT BECAUSE THIS PERFORMS A MEASUREMENT
+#TODO: uncomment
+#datasets/on_website_not_found_dns_responses.csv: scripts/measurements/test_unicast_website_addresses.py dfs/on_website_not_found.csv
+#	python $^
+
+############################################################
+#DEPENDENCIES OF SCRIPTS
+
+PARSE_HOSTNAME_ARPA = scripts/parsing/parse_hostname_arpa.py scripts/parsing/util_parse_dns.py scripts/parsing/extract_hostname_arpa_loc.py datasets/hostname_net_locations.csv datasets/hostname_arpa_locations.csv datasets/iata-icao.csv datasets/prb_to_coords.csv datasets/prb_to_asn.csv $(ROOT_SERVER_LOCATION_FILES)
+PARSE_ROOT_MEASUREMENTS = scripts/parsing/parse_root_measurements.py scripts/parsing/util_parse_dns.py scripts/parsing/extract_hostname_arpa_loc.py dfs/ripe_as112_concat.csv datasets/prb_to_coords.csv $(ROOT_SERVER_LOCATION_FILES)
+
+
+
+############################################################
+#MEASUREMENTS AND DATAFRAME CREATION
+#ALL MEASUREMENTS ARE COMMENTED OUT
+#(to run them, change the measurement file to include a RIPE Atlas token)
+#note that these measurmements require a lot of credits, and need to be split over several days
+#see the README for more guidance
+
+BLACKHOLE-1.IANA.ORG_4 =192.175.48.6
+BLACKHOLE-2.IANA.ORG_4 =192.175.48.42
+PRISONER.IANA.ORG_4 =192.175.48.1
+BLACKHOLE.AS112.ARPA_4 =192.31.196.1
+
+BLACKHOLE-1.IANA.ORG_6 =2620:4f:8000::6
+BLACKHOLE-2.IANA.ORG_6 =2620:4f:8000::42
+PRISONER.IANA.ORG_6 =2620:4f:8000::1
+BLACKHOLE.AS112.ARPA_6 =2001:4:112::1
+
+
+$(ALL_PROBES): scripts/measurements/get_all_probes.py
+	python scripts/measurements/get_all_probes.py
+
+datasets/1000_probes.csv: $(ALL_PROBES)
+	head -n 1001 $(ALL_PROBES) > datasets/1000_probes.csv
+
+
+
+#RIPE Atlas hostname.as112.arpa queries
+#COMMENTED OUT BECAUSE THIS PERFORMS A MEASUREMENT
+#TODO: uncomment
+#IPv4
+#hostname_arpa_v4: $(ALL_PROBES)
+#	mkdir -p data/ds1_hostname_arpa_v4/query_$(BLACKHOLE-1.IANA.ORG_4)_hostname.as112.arpa._TXT
+#	mkdir -p data/ds1_hostname_arpa_v4/query_$(BLACKHOLE-2.IANA.ORG_4)_hostname.as112.arpa._TXT
+#	mkdir -p data/ds1_hostname_arpa_v4/query_$(PRISONER.IANA.ORG_4)_hostname.as112.arpa._TXT
+#	mkdir -p data/ds1_hostname_arpa_v4/query_$(BLACKHOLE.AS112.ARPA_4)_hostname.as112.arpa._TXT
+#	python scripts/measurements/query_all_probes.py hostname.as112.arpa. $(BLACKHOLE-1.IANA.ORG_4) TXT 4 data/ds1_hostname_arpa_v4 $(ALL_PROBES) 
+#	python scripts/measurements/query_all_probes.py hostname.as112.arpa. $(BLACKHOLE-2.IANA.ORG_4) TXT 4 data/ds1_hostname_arpa_v4 $(ALL_PROBES) 
+#	python scripts/measurements/query_all_probes.py hostname.as112.arpa. $(PRISONER.IANA.ORG_4) TXT 4 data/ds1_hostname_arpa_v4 $(ALL_PROBES) 
+#	python scripts/measurements/query_all_probes.py hostname.as112.arpa. $(BLACKHOLE.AS112.ARPA_4) TXT 4 data/ds1_hostname_arpa_v4 $(ALL_PROBES) 
+#
+#
+#COMMENTED OUT BECAUSE THIS PERFORMS A MEASUREMENT
+#TODO: uncomment
+#hostname_arpa_v6: $(ALL_PROBES)
+#	mkdir -p data/ds1_hostname_arpa_v6/query_$(subst :,-,$(BLACKHOLE-1.IANA.ORG_6))_hostname.as112.arpa._TXT
+#	mkdir -p data/ds1_hostname_arpa_v6/query_$(subst :,-,$(BLACKHOLE-2.IANA.ORG_6))_hostname.as112.arpa._TXT
+#	mkdir -p data/ds1_hostname_arpa_v6/query_$(subst :,-,$(PRISONER.IANA.ORG_6))_hostname.as112.arpa._TXT
+#	mkdir -p data/ds1_hostname_arpa_v6/query_$(subst :,-,$(BLACKHOLE.AS112.ARPA_6))_hostname.as112.arpa._TXT
+#	python scripts/measurements/query_all_probes.py hostname.as112.arpa. $(BLACKHOLE-1.IANA.ORG_6) TXT 6 data/ds1_hostname_arpa_v6 $(ALL_PROBES) 
+#	python scripts/measurements/query_all_probes.py hostname.as112.arpa. $(BLACKHOLE-2.IANA.ORG_6) TXT 6 data/ds1_hostname_arpa_v6 $(ALL_PROBES) 
+#	python scripts/measurements/query_all_probes.py hostname.as112.arpa. $(PRISONER.IANA.ORG_6) TXT 6 data/ds1_hostname_arpa_v6 $(ALL_PROBES) 
+#	python scripts/measurements/query_all_probes.py hostname.as112.arpa. $(BLACKHOLE.AS112.ARPA_6) TXT 6 data/ds1_hostname_arpa_v6 $(ALL_PROBES) 
+
+DATA_DS1_HOSTNAME_ARPA_4 = $(foreach d,$(wildcard data/ds1_hostname_arpa_v4/*),$(wildcard $(d)/*))
+DATA_DS1_HOSTNAME_ARPA_6 = $(foreach d,$(wildcard data/ds1_hostname_arpa_v6/*),$(wildcard $(d)/*))
+
+
+
+dfs/ds1_hostname_arpa_v4.csv dfs/ds1_hostname_arpa_v4_full.csv &: $(PARSE_HOSTNAME_ARPA) $(DATA_DS1_HOSTNAME_ARPA_4)
+	python scripts/parsing/parse_hostname_arpa.py 4 False dfs/ds1_hostname_arpa_v4 $(DATA_DS1_HOSTNAME_ARPA_4)
+
+dfs/ds1_hostname_arpa_v6.csv dfs/ds1_hostname_arpa_v6_full.csv &: $(PARSE_HOSTNAME_ARPA) $(DATA_DS1_HOSTNAME_ARPA_6)
+	python scripts/parsing/parse_hostname_arpa.py 6 False dfs/ds1_hostname_arpa_v6 $(DATA_DS1_HOSTNAME_ARPA_6)
+
+dfs/ds1_hostname_arpa_concat.csv: scripts/parsing/concat_dfs.py dfs/ds1_hostname_arpa_v4.csv dfs/ds1_hostname_arpa_v6.csv 
+	python scripts/parsing/concat_dfs.py dfs/ds1_hostname_arpa_concat.csv dfs/ds1_hostname_arpa_v4.csv dfs/ds1_hostname_arpa_v6.csv
+############################################################
+#RIPE Atlas hostname.as112.net. queries
+#COMMENTED OUT BECAUSE THIS PERFORMS A MEASUREMENT
+#TODO: uncomment
+#hostname_net_v4: $(ALL_PROBES)
+#	mkdir -p data/hostname_net_v4/query_$(BLACKHOLE-1.IANA.ORG_4)_hostname.as112.net._TXT
+#	mkdir -p data/hostname_net_v4/query_$(BLACKHOLE-2.IANA.ORG_4)_hostname.as112.net._TXT
+#	mkdir -p data/hostname_net_v4/query_$(PRISONER.IANA.ORG_4)_hostname.as112.net._TXT
+#	mkdir -p data/hostname_net_v4/query_$(BLACKHOLE.AS112.ARPA_4)_hostname.as112.net._TXT
+#	python scripts/measurements/query_all_probes.py hostname.as112.net. $(BLACKHOLE-1.IANA.ORG_4) TXT 4 data/hostname_net_v4 $(ALL_PROBES) 
+#	python scripts/measurements/query_all_probes.py hostname.as112.net. $(BLACKHOLE-2.IANA.ORG_4) TXT 4 data/hostname_net_v4 $(ALL_PROBES) 
+#	python scripts/measurements/query_all_probes.py hostname.as112.net. $(PRISONER.IANA.ORG_4) TXT 4 data/hostname_net_v4 $(ALL_PROBES) 
+#	python scripts/measurements/query_all_probes.py hostname.as112.net. $(BLACKHOLE.AS112.ARPA_4) TXT 4 data/hostname_net_v4 $(ALL_PROBES) 
+#
+#
+#COMMENTED OUT BECAUSE THIS PERFORMS A MEASUREMENT
+#TODO: uncomment
+#hostname_net_v6:$(ALL_PROBES)
+#	mkdir -p data/hostname_net_v6/query_$(subst :,-,$(BLACKHOLE-1.IANA.ORG_6))_hostname.as112.net._TXT
+#	mkdir -p data/hostname_net_v6/query_$(subst :,-, $(BLACKHOLE-2.IANA.ORG_6))_hostname.as112.net._TXT
+#	mkdir -p data/hostname_net_v6/query_$(subst :,-, $(PRISONER.IANA.ORG_6))_hostname.as112.net._TXT
+#	mkdir -p data/hostname_net_v6/query_$(subst :,-, $(BLACKHOLE.AS112.ARPA_6))_hostname.as112.net._TXT
+#	python scripts/measurements/query_all_probes.py hostname.as112.net. $(BLACKHOLE-1.IANA.ORG_6) TXT 6 data/hostname_net_v6 $(ALL_PROBES) 
+#	python scripts/measurements/query_all_probes.py hostname.as112.net. $(BLACKHOLE-2.IANA.ORG_6) TXT 6 data/hostname_net_v6 $(ALL_PROBES) 
+#	python scripts/measurements/query_all_probes.py hostname.as112.net. $(PRISONER.IANA.ORG_6) TXT 6 data/hostname_net_v6 $(ALL_PROBES) 
+#	python scripts/measurements/query_all_probes.py hostname.as112.net. $(BLACKHOLE.AS112.ARPA_6) TXT 6 data/hostname_net_v6 $(ALL_PROBES) 
+
+
+DATA_HOSTNAME_NET_4 = $(foreach d,$(wildcard data/hostname_net_v4/*),$(wildcard $(d)/*))
+DATA_HOSTNAME_NET_6 = $(foreach d,$(wildcard data/hostname_net_v6/*),$(wildcard $(d)/*))
+
+dfs/hostname_net_v4.csv dfs/hostname_net_v4_full.csv &: $(PARSE_HOSTNAME_ARPA) $(DATA_HOSTNAME_NET_4)
+	python scripts/parsing/parse_hostname_arpa.py 4 False dfs/hostname_net_v4 $(DATA_HOSTNAME_NET_4)
+
+dfs/hostname_net_v6.csv dfs/hostname_net_v6_full.csv &: $(PARSE_HOSTNAME_ARPA) $(DATA_HOSTNAME_NET_6)
+	python scripts/parsing/parse_hostname_arpa.py 6 False dfs/hostname_net_v6 $(DATA_HOSTNAME_NET_6)
+
+dfs/hostname_net_concat.csv: scripts/parsing/concat_dfs.py dfs/hostname_net_v4.csv dfs/hostname_net_v6.csv 
+	python scripts/parsing/concat_dfs.py dfs/hostname_net_concat.csv dfs/hostname_net_v4.csv dfs/hostname_net_v6.csv
+
+
+
+##########################################################################
+
+#recursive RIPE Atlas hostname.as112.arpa/hostname.as112.net
+#COMMENTED OUT BECAUSE THIS PERFORMS A MEASUREMENT
+#TODO: uncomment
+#hostname_net_v4_recursive: datasets/1000_probes.csv
+#	mkdir -p data/hostname_net_recursive_v4/query_recursive_hostname.as112.net._TXT
+#	python scripts/measurements/query_all_probes_recursive.py hostname.as112.net. TXT 4 data/hostname_net_recursive_v4 datasets/1000_probes.csv
+#hostname_net_v6_recursive: datasets/1000_probes.csv
+#	mkdir -p data/hostname_net_recursive_v6/query_recursive_hostname.as112.net._TXT
+#	python scripts/measurements/query_all_probes_recursive.py hostname.as112.net. TXT 6 data/hostname_net_recursive_v6 datasets/1000_probes.csv
+#hostname_arpa_v4_recursive: datasets/1000_probes.csv
+#	mkdir -p data/hostname_arpa_recursive_v4/query_recursive_hostname.as112.arpa._TXT
+#	python scripts/measurements/query_all_probes_recursive.py hostname.as112.arpa. TXT 4 data/hostname_arpa_recursive_v4 datasets/1000_probes.csv
+#hostname_arpa_v6_recursive: datasets/1000_probes.csv
+#	mkdir -p data/hostname_arpa_recursive_v6/query_recursive_hostname.as112.arpa._TXT
+#	python scripts/measurements/query_all_probes_recursive.py hostname.as112.arpa. TXT 6 data/hostname_arpa_recursive_v6 datasets/1000_probes.csv
+
+
+DATA_HOSTNAME_NET_RECURSIVE_4 = $(foreach d,$(wildcard data/hostname_net_recursive_v4/*),$(wildcard $(d)/*))
+DATA_HOSTNAME_NET_RECURSIVE_6 = $(foreach d,$(wildcard data/hostname_net_recursive_v6/*),$(wildcard $(d)/*))
+DATA_HOSTNAME_ARPA_RECURSIVE_4 = $(foreach d,$(wildcard data/hostname_arpa_recursive_v4/*),$(wildcard $(d)/*))
+DATA_HOSTNAME_ARPA_RECURSIVE_6 = $(foreach d,$(wildcard data/hostname_arpa_recursive_v6/*),$(wildcard $(d)/*))
+
+dfs/hostname_net_v4_recursive.csv dfs/hostname_net_v4_recursive_full.csv: $(PARSE_HOSTNAME_ARPA) $(DATA_HOSTNAME_NET_RECURSIVE_4)
+	python scripts/parsing/parse_hostname_arpa.py 4 True dfs/hostname_net_v4_recursive $(DATA_HOSTNAME_NET_RECURSIVE_4)
+
+dfs/hostname_net_v6_recursive.csv dfs/hostname_net_v6_recursive_full.csv: $(PARSE_HOSTNAME_ARPA) $(DATA_HOSTNAME_NET_RECURSIVE_6)
+	python scripts/parsing/parse_hostname_arpa.py 6 True dfs/hostname_net_v6_recursive $(DATA_HOSTNAME_NET_RECURSIVE_6)
+
+dfs/hostname_arpa_v4_recursive.csv dfs/hostname_arpa_v4_recursive_full.csv: $(PARSE_HOSTNAME_ARPA) $(DATA_HOSTNAME_ARPA_RECURSIVE_4)
+	python scripts/parsing/parse_hostname_arpa.py 4 True dfs/hostname_arpa_v4_recursive $(DATA_HOSTNAME_ARPA_RECURSIVE_4)
+
+dfs/hostname_arpa_v6_recursive.csv dfs/hostname_arpa_v6_recursive_full.csv: $(PARSE_HOSTNAME_ARPA) $(DATA_HOSTNAME_ARPA_RECURSIVE_6)
+	python scripts/parsing/parse_hostname_arpa.py 6 True dfs/hostname_arpa_v6_recursive $(DATA_HOSTNAME_ARPA_RECURSIVE_6)
+
+dfs/recursive_concat.csv: scripts/parsing/concat_dfs.py dfs/hostname_net_v4_recursive.csv dfs/hostname_net_v6_recursive.csv dfs/hostname_arpa_v4_recursive.csv dfs/hostname_arpa_v6_recursive.csv
+	python scripts/parsing/concat_dfs.py dfs/recursive_concat.csv dfs/hostname_net_v4_recursive.csv dfs/hostname_net_v6_recursive.csv dfs/hostname_arpa_v4_recursive.csv dfs/hostname_arpa_v6_recursive.csv
+
+############################################################
+
+#concatenated DFS
+dfs/ripe_as112_concat.csv: scripts/parsing/concat_dfs.py dfs/ds1_hostname_arpa_concat.csv dfs/hostname_net_concat.csv 
+	python scripts/parsing/concat_dfs.py dfs/ripe_as112_concat.csv dfs/ds1_hostname_arpa_concat.csv dfs/hostname_net_concat.csv
+
+#this concat is more involved so it has a separate script
+dfs/all_as112_concat.csv: scripts/parsing/make_all_as112_concat.py dfs/ds1_hostname_arpa_concat.csv dfs/hostname_net_concat.csv dfs/open_resolver_scan_anonymised_arpa.csv  dfs/open_resolver_scan_anonymised_net.csv
+	python scripts/parsing/make_all_as112_concat.py
+############################################################
+
+
+#RIPE Atlas hostname.bind queries
+dfs/root_hostname_bind_v4.csv: $(ROOT_SERVER_HOSTNAME_BIND_4) $(PARSE_ROOT_MEASUREMENTS)
+	python scripts/parsing/parse_root_measurements.py 4 $(ROOT_SERVER_HOSTNAME_BIND_4)
+
+dfs/root_hostname_bind_v6.csv: $(ROOT_SERVER_HOSTNAME_BIND_6) $(PARSE_ROOT_MEASUREMENTS)
+	python scripts/parsing/parse_root_measurements.py 6 $(ROOT_SERVER_HOSTNAME_BIND_6) 
+
+dfs/root_hostname_bind_concat.csv: scripts/parsing/concat_dfs.py dfs/root_hostname_bind_v4.csv dfs/root_hostname_bind_v6.csv 
+	python scripts/parsing/concat_dfs.py dfs/root_hostname_bind_concat.csv dfs/root_hostname_bind_v4.csv dfs/root_hostname_bind_v6.csv
+###########################################################
+
+#probe to closest instance (used for distance inflation)
+
+dfs/root_to_closest_instance.csv: scripts/parsing/find_closest_instance.py dfs/root_hostname_bind_concat.csv datasets/coord_cache.csv
+	python scripts/parsing/find_closest_instance.py dfs/root_hostname_bind_concat.csv root
+
+dfs/as112_to_closest_instance.csv: scripts/parsing/find_closest_instance.py dfs/all_as112_concat.csv datasets/coord_cache.csv
+	python scripts/parsing/find_closest_instance.py dfs/all_as112_concat.csv as112
+
+############################################################
+#Traceroutes (all probes to blackhole-1.iana.org)
+
+#probes to use in these measurements
+dfs/temp/traceroute_prbs_4.csv: scripts/measurements/get_traceroute_probes.py dfs/ripe_as112_concat.csv dfs/ds1_hostname_arpa_v4.csv 
+	python $^ $@
+
+dfs/temp/traceroute_prbs_6.csv: scripts/measurements/get_traceroute_probes.py dfs/ripe_as112_concat.csv dfs/ds1_hostname_arpa_v6.csv 
+	python $^ $@
+
+
+
+#COMMENTED OUT BECAUSE THIS PERFORMS A MEASUREMENT
+#TODO: uncomment
+#traceroutes_v4: dfs/temp/traceroute_prbs_4.csv
+#	mkdir -p data/traceroutes_v4/tr_$(BLACKHOLE-1.IANA.ORG_4)_4_UDP
+#	python scripts/measurements/traceroute_all_probes.py $(BLACKHOLE-1.IANA.ORG_4) 4 UDP data/traceroutes_v4 dfs/temp/traceroute_prbs_4.csv
+##
+#traceroutes_v6: dfs/temp/traceroute_prbs_6.csv
+#	mkdir -p data/traceroutes_v6/tr_2620-4f-8000--6_6_UDP
+#	python scripts/measurements/traceroute_all_probes.py $(BLACKHOLE-1.IANA.ORG_6) 6 UDP data/traceroutes_v6 dfs/temp/traceroute_prbs_6.csv
+
+
+
+DATA_TRACEROUTES_V4 = $(foreach d,$(wildcard data/traceroutes_v4/*),$(wildcard $(d)/*))
+DATA_TRACEROUTES_V6 = $(foreach d,$(wildcard data/traceroutes_v6/*),$(wildcard $(d)/*))
+dfs/traceroute_blackhole_1_v4.csv: scripts/parsing/parse_traceroutes.py $(DATA_TRACEROUTES_V4) datasets/prb_to_asn.csv $(NET_TO_ASN) $(NOT_FOUND_IPS)
+	python scripts/parsing/parse_traceroutes.py dfs/traceroute_blackhole_1_v4.csv $(NET_TO_ASN) $(NOT_FOUND_IPS) $(DATA_TRACEROUTES_V4)
+
+dfs/traceroute_blackhole_1_v6.csv: scripts/parsing/parse_traceroutes.py $(NET_TO_ASN) $(NOT_FOUND_IPS) $(DATA_TRACEROUTES_V6)  datasets/prb_to_asn.csv
+	python scripts/parsing/parse_traceroutes.py dfs/traceroute_blackhole_1_v6.csv $(NET_TO_ASN) $(NOT_FOUND_IPS) $(DATA_TRACEROUTES_V6)
+
+dfs/traceroute_blackhole_1_concat.csv: scripts/parsing/concat_dfs.py dfs/traceroute_blackhole_1_v4.csv dfs/traceroute_blackhole_1_v6.csv datasets/prb_to_asn.csv
+	python scripts/parsing/concat_dfs.py dfs/traceroute_blackhole_1_concat.csv dfs/traceroute_blackhole_1_v4.csv dfs/traceroute_blackhole_1_v6.csv
+############################################################
+
+#Open resolver scan 
+#COMMENTED OUT BECAUSE THIS PERFORMS A MEASUREMENT
+#TODO: uncomment
+#this needs censys_target_ips.txt
+#resolver_scan_arpa:  datasets/censys_target_ips.txt
+#	mkdir -p scan_results
+#	mkdir -p data/resolver_scan
+#	bash scripts/measurements/open_resolver_scan/send_queries.sh
+#
+##!!!NEED TO MANUALLY SPECIFY THE TARGET IN scripts/measurements/open_resolver_scan/src/main.rs (and recompile)
+#resolver_scan_net: datasets/censys_target_ips.txt
+#	mkdir -p scan_results
+#	mkdir -p data/resolver_scan
+#	bash scripts/measurements/open_resolver_scan/send_queries.sh
+
+
+
+
+dfs/open_resolver_scan_anonymised_arpa.csv dfs/open_resolver_scan_anonymised_arpa_full.csv &: scripts/parsing/parse_resolver_scan.py scripts/parsing/extract_hostname_arpa_loc.py data/resolver_scan/open_resolver_scan_arpa.json dfs/censys_download.csv datasets/censys_target_ips.txt datasets/hostname_arpa_locations.csv
+	python scripts/parsing/parse_resolver_scan.py data/resolver_scan/open_resolver_scan_arpa.json dfs/open_resolver_scan_anonymised_arpa
+
+dfs/open_resolver_scan_anonymised_net.csv dfs/open_resolver_scan_anonymised_net_full.csv &: scripts/parsing/parse_resolver_scan.py scripts/parsing/extract_hostname_arpa_loc.py data/resolver_scan/open_resolver_scan_net.json dfs/censys_download.csv datasets/censys_target_ips.txt datasets/hostname_net_locations.csv
+	python scripts/parsing/parse_resolver_scan.py data/resolver_scan/open_resolver_scan_net.json dfs/open_resolver_scan_anonymised_net
+
+dfs/open_resolver_scan_full_anonymised.csv: scripts/parsing/concat_dfs.py dfs/open_resolver_scan_anonymised_net_full.csv dfs/open_resolver_scan_anonymised_arpa_full.csv
+	python scripts/parsing/concat_dfs.py dfs/open_resolver_scan_full_anonymised.csv dfs/open_resolver_scan_anonymised_net_full.csv dfs/open_resolver_scan_anonymised_arpa_full.csv
+
+
+DATA_CENSYS_DOWNLOAD = $(wildcard data/censys_download/*)
+##this parses the raw data from censys to generate the list of target IPs and the censys_download.csv (table of all resolvers, their countries and ASes). Adding it for completeness
+dfs/censys_download.csv datasets/censys_target_ips.txt &: scripts/parsing/parse_censys_download.py $(ANYCAST_CENSUS) $(DATA_CENSYS_DOWNLOAD)
+	python scripts/parsing/parse_censys_download.py $(ANYCAST_CENSUS) $(DATA_CENSYS_DOWNLOAD)
+############################################################
+
+
+#traceroutes to blackhole-1, blackhole-2, blackhole.as112.arpa and prisoner, by all probes that query multiple servers in ds1_hostname_arpa_v4 or ds1_hostname_arpa_v6
+#get the probes that query multiple servers
+dfs/temp/diff4_prbs.csv: dfs/ds1_hostname_arpa_v4.csv
+	python scripts/measurements/get_multi_server_prbs.py dfs/ds1_hostname_arpa_v4.csv dfs/temp/diff4_prbs.csv
+dfs/temp/diff6_prbs.csv: dfs/ds1_hostname_arpa_v6.csv
+	python scripts/measurements/get_multi_server_prbs.py dfs/ds1_hostname_arpa_v6.csv dfs/temp/diff6_prbs.csv
+
+
+
+#COMMENTED OUT BECAUSE THIS PERFORMS A MEASUREMENT
+#TODO: uncomment
+#hostname_arpa_v4_repeat: dfs/temp/diff4_prbs.csv
+#	mkdir -p data/hostname_arpa_v4_repeat/query_$(BLACKHOLE-1.IANA.ORG_4)_hostname.as112.arpa._TXT
+#	mkdir -p data/hostname_arpa_v4_repeat/query_$(BLACKHOLE-2.IANA.ORG_4)_hostname.as112.arpa._TXT
+#	mkdir -p data/hostname_arpa_v4_repeat/query_$(PRISONER.IANA.ORG_4)_hostname.as112.arpa._TXT
+#	mkdir -p data/hostname_arpa_v4_repeat/query_$(BLACKHOLE.AS112.ARPA_4)_hostname.as112.arpa._TXT
+#	python scripts/measurements/query_all_probes.py hostname.as112.arpa. $(BLACKHOLE-1.IANA.ORG_4) TXT 4 data/hostname_arpa_v4_repeat dfs/temp/diff4_prbs.csv 
+#	python scripts/measurements/query_all_probes.py hostname.as112.arpa. $(BLACKHOLE-2.IANA.ORG_4) TXT 4 data/hostname_arpa_v4_repeat dfs/temp/diff4_prbs.csv 
+#	python scripts/measurements/query_all_probes.py hostname.as112.arpa. $(PRISONER.IANA.ORG_4) TXT 4 data/hostname_arpa_v4_repeat dfs/temp/diff4_prbs.csv
+#	python scripts/measurements/query_all_probes.py hostname.as112.arpa. $(BLACKHOLE.AS112.ARPA_4) TXT 4 data/hostname_arpa_v4_repeat dfs/temp/diff4_prbs.csv 
+##
+#COMMENTED OUT BECAUSE THIS PERFORMS A MEASUREMENT
+#TODO: uncomment
+#hostname_arpa_v6_repeat: dfs/temp/diff6_prbs.csv
+#	mkdir -p data/hostname_arpa_v6_repeat/query_$(subst :,-,$(BLACKHOLE-1.IANA.ORG_6))_hostname.as112.arpa._TXT
+#	mkdir -p data/hostname_arpa_v6_repeat/query_$(subst :,-,$(BLACKHOLE-2.IANA.ORG_6))_hostname.as112.arpa._TXT
+#	mkdir -p data/hostname_arpa_v6_repeat/query_$(subst :,-,$(PRISONER.IANA.ORG_6))_hostname.as112.arpa._TXT
+#	mkdir -p data/hostname_arpa_v6_repeat/query_$(subst :,-,$(BLACKHOLE.AS112.ARPA_6))_hostname.as112.arpa._TXT
+#	python scripts/measurements/query_all_probes.py hostname.as112.arpa. $(BLACKHOLE-1.IANA.ORG_6) TXT 6 data/hostname_arpa_v6_repeat dfs/temp/diff6_prbs.csv 
+#	python scripts/measurements/query_all_probes.py hostname.as112.arpa. $(BLACKHOLE-2.IANA.ORG_6) TXT 6 data/hostname_arpa_v6_repeat dfs/temp/diff6_prbs.csv 
+#	python scripts/measurements/query_all_probes.py hostname.as112.arpa. $(PRISONER.IANA.ORG_6) TXT 6 data/hostname_arpa_v6_repeat dfs/temp/diff6_prbs.csv
+#	python scripts/measurements/query_all_probes.py hostname.as112.arpa. $(BLACKHOLE.AS112.ARPA_6) TXT 6 data/hostname_arpa_v6_repeat dfs/temp/diff6_prbs.csv 
+
+
+
+#parse the data from repeating the hostname.as112.arpa measurement with those probes to make sure they still do this
+DATA_HOSTNAME_ARPA_V4_REPEAT = $(foreach d,$(wildcard data/hostname_arpa_v4_repeat/*),$(wildcard $(d)/*))
+DATA_HOSTNAME_ARPA_V6_REPEAT = $(foreach d,$(wildcard data/hostname_arpa_v6_repeat/*),$(wildcard $(d)/*))
+dfs/hostname_arpa_v4_repeat.csv dfs/hostname_arpa_v4_repeat_full.csv &: $(PARSE_HOSTNAME_ARPA) $(DATA_HOSTNAME_ARPA_V4_REPEAT)
+	python scripts/parsing/parse_hostname_arpa.py 4 False dfs/hostname_arpa_v4_repeat $(DATA_HOSTNAME_ARPA_V4_REPEAT)
+
+dfs/hostname_arpa_v6_repeat.csv dfs/hostname_arpa_v6_repeat_full.csv &: $(PARSE_HOSTNAME_ARPA) $(DATA_HOSTNAME_ARPA_V6_REPEAT)
+	python scripts/parsing/parse_hostname_arpa.py 6 False dfs/hostname_arpa_v6_repeat $(DATA_HOSTNAME_ARPA_V6_REPEAT)
+
+#these are the probes that still query multiple servers
+dfs/temp/diff4_prbs_repeat.csv: dfs/hostname_arpa_v4_repeat.csv
+	python scripts/measurements/get_multi_server_prbs.py dfs/hostname_arpa_v4_repeat.csv dfs/temp/diff4_prbs_repeat.csv
+dfs/temp/diff6_prbs_repeat.csv: dfs/hostname_arpa_v6_repeat.csv
+	python scripts/measurements/get_multi_server_prbs.py dfs/hostname_arpa_v6_repeat.csv dfs/temp/diff6_prbs_repeat.csv
+
+
+
+#COMMENTED OUT BECAUSE THIS PERFORMS A MEASUREMENT
+#TODO: uncomment
+#traceroutes_all_v4: dfs/temp/diff4_prbs_repeat.csv
+#	mkdir -p data/traceroutes_all_v4/tr_$(BLACKHOLE-1.IANA.ORG_4)_4_UDP
+#	mkdir -p data/traceroutes_all_v4/tr_$(BLACKHOLE-2.IANA.ORG_4)_4_UDP
+#	mkdir -p data/traceroutes_all_v4/tr_$(PRISONER.IANA.ORG_4)_4_UDP
+#	mkdir -p data/traceroutes_all_v4/tr_$(BLACKHOLE.AS112.ARPA_4)_4_UDP
+#	python scripts/measurements/traceroute_all_probes.py $(BLACKHOLE-1.IANA.ORG_4) 4 UDP data/traceroutes_all_v4 dfs/temp/diff4_prbs_repeat.csv
+#	python scripts/measurements/traceroute_all_probes.py $(BLACKHOLE-2.IANA.ORG_4) 4 UDP data/traceroutes_all_v4 dfs/temp/diff4_prbs_repeat.csv
+#	python scripts/measurements/traceroute_all_probes.py $(PRISONER.IANA.ORG_4) 4 UDP data/traceroutes_all_v4 dfs/temp/diff4_prbs_repeat.csv
+#	python scripts/measurements/traceroute_all_probes.py $(BLACKHOLE.AS112.ARPA_4) 4 UDP data/traceroutes_all_v4 dfs/temp/diff4_prbs_repeat.csv
+#
+#COMMENTED OUT BECAUSE THIS PERFORMS A MEASUREMENT
+#TODO: uncomment
+#traceroutes_all_v6: dfs/temp/diff6_prbs_repeat.csv
+#	mkdir -p data/traceroutes_all_v6/tr_$(subst :,-,$(BLACKHOLE-1.IANA.ORG_6))_6_UDP
+#	mkdir -p data/traceroutes_all_v6/tr_$(subst :,-,$(BLACKHOLE-2.IANA.ORG_6))_6_UDP
+#	mkdir -p data/traceroutes_all_v6/tr_$(subst :,-,$(PRISONER.IANA.ORG_6))_6_UDP
+#	mkdir -p data/traceroutes_all_v6/tr_$(subst :,-,$(BLACKHOLE.AS112.ARPA_6))_6_UDP
+#	python scripts/measurements/traceroute_all_probes.py $(BLACKHOLE-1.IANA.ORG_6) 6 UDP data/traceroutes_all_v6 dfs/temp/diff6_prbs_repeat.csv
+#	python scripts/measurements/traceroute_all_probes.py $(BLACKHOLE-2.IANA.ORG_6) 6 UDP data/traceroutes_all_v6 dfs/temp/diff6_prbs_repeat.csv
+#	python scripts/measurements/traceroute_all_probes.py $(PRISONER.IANA.ORG_6) 6 UDP data/traceroutes_all_v6 dfs/temp/diff6_prbs_repeat.csv
+#	python scripts/measurements/traceroute_all_probes.py $(BLACKHOLE.AS112.ARPA_6) 6 UDP data/traceroutes_all_v6 dfs/temp/diff6_prbs_repeat.csv
+
+
+DATA_TRACEROUTES_ALL_V4 = $(foreach d,$(wildcard data/traceroutes_all_v4/*),$(wildcard $(d)/*))
+DATA_TRACEROUTES_ALL_V6 = $(foreach d,$(wildcard data/traceroutes_all_v6/*),$(wildcard $(d)/*))
+
+#parse the traceroutes performed by those probes
+dfs/diff4_traceroutes.csv: scripts/parsing/parse_traceroutes.py $(DATA_TRACEROUTES_ALL_V4) datasets/prb_to_asn.csv
+	python scripts/parsing/parse_traceroutes.py dfs/diff4_traceroutes.csv $(NET_TO_ASN) $(NOT_FOUND_IPS) $(DATA_TRACEROUTES_ALL_V4)
+dfs/diff6_traceroutes.csv: scripts/parsing/parse_traceroutes.py $(DATA_TRACEROUTES_ALL_V6)  datasets/prb_to_asn.csv
+	python scripts/parsing/parse_traceroutes.py dfs/diff6_traceroutes.csv $(NET_TO_ASN) $(NOT_FOUND_IPS) $(DATA_TRACEROUTES_ALL_V6)
+############################################################
+
+#repeated queries to hostname.as112.arpa and hostname.as112.net (to figure out why they get different responses sometimes)
+
+#the probes to use in these measurements
+dfs/temp/diff_arpa_net_4.csv: scripts/measurements/get_diff_arpa_net_prbs.py dfs/ds1_hostname_arpa_v4.csv dfs/hostname_net_v4.csv
+	python $^ $@
+
+
+#COMMENTED OUT BECAUSE THIS PERFORMS A MEASUREMENT
+#TODO: uncomment
+#hostname_arpa_compare_round1: dfs/temp/diff_arpa_net_4.csv
+#	mkdir -p data/hostname_arpa_compare_v4/query_$(BLACKHOLE-1.IANA.ORG_4)_hostname.as112.arpa._TXT
+#	mkdir -p data/hostname_arpa_compare_v4/query_$(BLACKHOLE-2.IANA.ORG_4)_hostname.as112.arpa._TXT
+#	mkdir -p data/hostname_arpa_compare_v4/query_$(PRISONER.IANA.ORG_4)_hostname.as112.arpa._TXT
+#	mkdir -p data/hostname_arpa_compare_v4/query_$(BLACKHOLE.AS112.ARPA_4)_hostname.as112.arpa._TXT
+#	python scripts/measurements/query_all_probes.py hostname.as112.arpa. $(BLACKHOLE-1.IANA.ORG_4) TXT 4 data/hostname_arpa_compare_v4 dfs/temp/diff_arpa_net_4.csv 
+#	python scripts/measurements/query_all_probes.py hostname.as112.arpa. $(BLACKHOLE-2.IANA.ORG_4) TXT 4 data/hostname_arpa_compare_v4 dfs/temp/diff_arpa_net_4.csv
+#	python scripts/measurements/query_all_probes.py hostname.as112.arpa. $(PRISONER.IANA.ORG_4) TXT 4 data/hostname_arpa_compare_v4 dfs/temp/diff_arpa_net_4.csv
+#	python scripts/measurements/query_all_probes.py hostname.as112.arpa. $(BLACKHOLE.AS112.ARPA_4) TXT 4 data/hostname_arpa_compare_v4 dfs/temp/diff_arpa_net_4.csv
+#
+#COMMENTED OUT BECAUSE THIS PERFORMS A MEASUREMENT
+#TODO: uncomment
+#hostname_arpa_compare_round2: dfs/temp/diff_arpa_net_4.csv
+#	mkdir -p data/hostname_arpa_compare_v4_2/query_$(BLACKHOLE-1.IANA.ORG_4)_hostname.as112.arpa._TXT
+#	mkdir -p data/hostname_arpa_compare_v4_2/query_$(BLACKHOLE-2.IANA.ORG_4)_hostname.as112.arpa._TXT
+#	mkdir -p data/hostname_arpa_compare_v4_2/query_$(PRISONER.IANA.ORG_4)_hostname.as112.arpa._TXT
+#	mkdir -p data/hostname_arpa_compare_v4_2/query_$(BLACKHOLE.AS112.ARPA_4)_hostname.as112.arpa._TXT
+#	python scripts/measurements/query_all_probes.py hostname.as112.arpa. $(BLACKHOLE-1.IANA.ORG_4) TXT 4 data/hostname_arpa_compare_v4_2 dfs/temp/diff_arpa_net_4.csv 
+#	python scripts/measurements/query_all_probes.py hostname.as112.arpa. $(BLACKHOLE-2.IANA.ORG_4) TXT 4 data/hostname_arpa_compare_v4_2 dfs/temp/diff_arpa_net_4.csv
+#	python scripts/measurements/query_all_probes.py hostname.as112.arpa. $(PRISONER.IANA.ORG_4) TXT 4 data/hostname_arpa_compare_v4_2 dfs/temp/diff_arpa_net_4.csv
+#	python scripts/measurements/query_all_probes.py hostname.as112.arpa. $(BLACKHOLE.AS112.ARPA_4) TXT 4 data/hostname_arpa_compare_v4_2 dfs/temp/diff_arpa_net_4.csv
+#
+#COMMENTED OUT BECAUSE THIS PERFORMS A MEASUREMENT
+#TODO: uncomment
+#hostname_net_compare_round1: dfs/temp/diff_arpa_net_4.csv
+#	mkdir -p data/hostname_net_compare_v4/query_$(BLACKHOLE-1.IANA.ORG_4)_hostname.as112.net._TXT
+#	mkdir -p data/hostname_net_compare_v4/query_$(BLACKHOLE-2.IANA.ORG_4)_hostname.as112.net._TXT
+#	mkdir -p data/hostname_net_compare_v4/query_$(PRISONER.IANA.ORG_4)_hostname.as112.net._TXT
+#	mkdir -p data/hostname_net_compare_v4/query_$(BLACKHOLE.AS112.ARPA_4)_hostname.as112.net._TXT
+#	python scripts/measurements/query_all_probes.py hostname.as112.net. $(BLACKHOLE-1.IANA.ORG_4) TXT 4 data/hostname_net_compare_v4 dfs/temp/diff_arpa_net_4.csv 
+#	python scripts/measurements/query_all_probes.py hostname.as112.net. $(BLACKHOLE-2.IANA.ORG_4) TXT 4 data/hostname_net_compare_v4 dfs/temp/diff_arpa_net_4.csv
+#	python scripts/measurements/query_all_probes.py hostname.as112.net. $(PRISONER.IANA.ORG_4) TXT 4 data/hostname_net_compare_v4 dfs/temp/diff_arpa_net_4.csv
+#	python scripts/measurements/query_all_probes.py hostname.as112.net. $(BLACKHOLE.AS112.ARPA_4) TXT 4 data/hostname_net_compare_v4 dfs/temp/diff_arpa_net_4.csv
+#
+#COMMENTED OUT BECAUSE THIS PERFORMS A MEASUREMENT
+#TODO: uncomment
+#hostname_net_compare_round2: dfs/temp/diff_arpa_net_4.csv
+#	mkdir -p data/hostname_net_compare_v4_2/query_$(BLACKHOLE-1.IANA.ORG_4)_hostname.as112.net._TXT
+#	mkdir -p data/hostname_net_compare_v4_2/query_$(BLACKHOLE-2.IANA.ORG_4)_hostname.as112.net._TXT
+#	mkdir -p data/hostname_net_compare_v4_2/query_$(PRISONER.IANA.ORG_4)_hostname.as112.net._TXT
+#	mkdir -p data/hostname_net_compare_v4_2/query_$(BLACKHOLE.AS112.ARPA_4)_hostname.as112.net._TXT
+#	python scripts/measurements/query_all_probes.py hostname.as112.net. $(BLACKHOLE-1.IANA.ORG_4) TXT 4 data/hostname_net_compare_v4_2 dfs/temp/diff_arpa_net_4.csv 
+#	python scripts/measurements/query_all_probes.py hostname.as112.net. $(BLACKHOLE-2.IANA.ORG_4) TXT 4 data/hostname_net_compare_v4_2 dfs/temp/diff_arpa_net_4.csv
+#	python scripts/measurements/query_all_probes.py hostname.as112.net. $(PRISONER.IANA.ORG_4) TXT 4 data/hostname_net_compare_v4_2 dfs/temp/diff_arpa_net_4.csv
+#	python scripts/measurements/query_all_probes.py hostname.as112.net. $(BLACKHOLE.AS112.ARPA_4) TXT 4 data/hostname_net_compare_v4_2 dfs/temp/diff_arpa_net_4.csv
+
+
+DATA_HOSTNAME_ARPA_COMPARE_ROUND1 = $(foreach d,$(wildcard data/hostname_arpa_compare_v4/*),$(wildcard $(d)/*))
+DATA_HOSTNAME_ARPA_COMPARE_ROUND2 = $(foreach d,$(wildcard data/hostname_arpa_compare_v4_2/*),$(wildcard $(d)/*))
+DATA_HOSTNAME_NET_COMPARE_ROUND1 = $(foreach d,$(wildcard data/hostname_net_compare_v4/*),$(wildcard $(d)/*))
+DATA_HOSTNAME_NET_COMPARE_ROUND2 = $(foreach d,$(wildcard data/hostname_net_compare_v4_2/*),$(wildcard $(d)/*))
+
+dfs/hostname_arpa_compare_v4.csv dfs/hostname_arpa_compare_v4_full.csv &: $(PARSE_HOSTNAME_ARPA) $(DATA_HOSTNAME_ARPA_COMPARE_ROUND1)
+	python scripts/parsing/parse_hostname_arpa.py 4 False dfs/hostname_arpa_compare_v4 $(DATA_HOSTNAME_ARPA_COMPARE_ROUND1)
+
+dfs/hostname_arpa_compare_v4_2.csv dfs/hostname_arpa_compare_v4_2_full.csv &: $(PARSE_HOSTNAME_ARPA) $(DATA_HOSTNAME_ARPA_COMPARE_ROUND2)
+	python scripts/parsing/parse_hostname_arpa.py 4 False dfs/hostname_arpa_compare_v4_2 $(DATA_HOSTNAME_ARPA_COMPARE_ROUND2)
+
+dfs/hostname_net_compare_v4.csv dfs/hostname_net_compare_v4_full.csv &: $(PARSE_HOSTNAME_ARPA) $(DATA_HOSTNAME_NET_COMPARE_ROUND1)
+	python scripts/parsing/parse_hostname_arpa.py 4 False dfs/hostname_net_compare_v4 $(DATA_HOSTNAME_NET_COMPARE_ROUND1)
+
+dfs/hostname_net_compare_v4_2.csv dfs/hostname_net_compare_v4_2_full.csv &: $(PARSE_HOSTNAME_ARPA) $(DATA_HOSTNAME_NET_COMPARE_ROUND2)
+	python scripts/parsing/parse_hostname_arpa.py 4 False dfs/hostname_net_compare_v4_2 $(DATA_HOSTNAME_NET_COMPARE_ROUND2)
+
+
+datasets/ripe_stat_as_info:
+	mkdir -p $@
+
+RIPE_STAT_AS_INFO = $(wildcard datasets/ripe_stat_as_info/*)
+
+#commented out since the website might change
+#$(WEBSITE_OPERATOR_LISTING):
+#	curl https://www.as112.net/ops-listing/ > datasets/website_operator_listing.html
+
+$(AS112_ORG_OPS): scripts/parsing/get_operators_from_website.py $(WEBSITE_OPERATOR_LISTING) 
+	python $^ $@ 
+	
+$(AS112_ORG_IXPS): scripts/parsing/get_ixps_from_website.py $(WEBSITE_OPERATOR_LISTING) 
+	python $^ $@ 
+
+
+dfs/on_website_not_found_org.csv: scripts/parsing/org_on_website_not_found.py $(AS112_ORG_IXPS) $(AS112_ORG_OPS) dfs/all_as112_concat.csv $(PEERINGDB_DUMP) $(RIPE_STAT_AS_INFO) | datasets/ripe_stat_as_info
+	python scripts/parsing/org_on_website_not_found.py $(AS112_ORG_IXPS) $(AS112_ORG_OPS)
+
+############################################################
+
+#ANALYSIS (IMAGES, DOCUMENT VARIABLES, TABLES ETC)
+DFS = dfs/ds1_hostname_arpa_v4_full.csv \
+dfs/ds1_hostname_arpa_v6_full.csv \
+dfs/hostname_net_v4_full.csv \
+dfs/hostname_net_v6_full.csv \
+dfs/all_as112_concat.csv \
+dfs/root_hostname_bind_concat.csv \
+dfs/root_to_closest_instance.csv \
+dfs/as112_to_closest_instance.csv \
+dfs/traceroute_blackhole_1_concat.csv \
+dfs/open_resolver_scan_full_anonymised.csv \
+dfs/censys_download.csv \
+dfs/hostname_arpa_v4_repeat.csv \
+dfs/hostname_arpa_v6_repeat.csv \
+dfs/diff4_traceroutes.csv \
+dfs/diff6_traceroutes.csv \
+dfs/hostname_arpa_compare_v4.csv \
+dfs/hostname_arpa_compare_v4_2.csv \
+dfs/hostname_net_compare_v4.csv \
+dfs/hostname_net_compare_v4_2.csv \
+dfs/on_website_not_found_org.csv \
+dfs/recursive_concat.csv
+
+#this includes dfs that are created by the scripts, but aren't used by make_document_vars
+#also includes datasets that are generated by scripts (except those that were generated at a specific time, or those that require downloading)
+ALL_DFS = dfs/ds1_hostname_arpa_v4.csv dfs/ds1_hostname_arpa_v4_full.csv \
+dfs/ds1_hostname_arpa_v6.csv dfs/ds1_hostname_arpa_v6_full.csv \
+dfs/ds1_hostname_arpa_concat.csv \
+dfs/hostname_net_v4.csv dfs/hostname_net_v4_full.csv \
+dfs/hostname_net_v6.csv dfs/hostname_net_v6_full.csv \
+dfs/hostname_net_concat.csv \
+dfs/ripe_as112_concat.csv \
+dfs/all_as112_concat.csv \
+dfs/root_hostname_bind_v4.csv \
+dfs/root_hostname_bind_v6.csv \
+dfs/root_hostname_bind_concat.csv \
+dfs/root_to_closest_instance.csv \
+dfs/as112_to_closest_instance.csv \
+dfs/traceroute_blackhole_1_v4.csv \
+dfs/traceroute_blackhole_1_v6.csv \
+dfs/traceroute_blackhole_1_concat.csv \
+dfs/open_resolver_scan_anonymised.csv dfs/open_resolver_scan_full_anonymised.csv \
+dfs/open_resolver_scan_anonymised_arpa.csv dfs/open_resolver_scan_anonymised_arpa_full.csv \
+dfs/open_resolver_scan_anonymised_net.csv dfs/open_resolver_scan_anonymised_net_full.csv \
+dfs/censys_download.csv \
+dfs/temp/diff4_prbs.csv \
+dfs/temp/diff6_prbs.csv \
+dfs/hostname_arpa_v4_repeat.csv dfs/hostname_arpa_v4_repeat_full.csv \
+dfs/hostname_arpa_v6_repeat.csv dfs/hostname_arpa_v6_repeat_full.csv \
+dfs/temp/diff4_prbs_repeat.csv \
+dfs/temp/diff6_prbs_repeat.csv \
+dfs/diff4_traceroutes.csv \
+dfs/diff6_traceroutes.csv \
+dfs/hostname_arpa_compare_v4.csv dfs/hostname_arpa_compare_v4_full.csv \
+dfs/hostname_arpa_compare_v4_2.csv dfs/hostname_arpa_compare_v4_2_full.csv \
+dfs/hostname_net_compare_v4.csv dfs/hostname_net_compare_v4_full.csv \
+dfs/hostname_net_compare_v4_2.csv dfs/hostname_net_compare_v4_2_full.csv \
+dfs/on_website_not_found_org.csv \
+dfs/temp/diff_arpa_net_4.csv \
+dfs/temp/diff_arpa_net_6.csv \
+dfs/temp/traceroute_prbs_4.csv \
+dfs/temp/traceroute_prbs_6.csv \
+datasets/coord_cache.csv \
+$(AS112_ORG_IXPS) \
+$(AS112_ORG_OPS) \
+datasets/censys_target_ips.txt \
+dfs/hostname_net_v4_recursive.csv \
+dfs/hostname_net_v4_recursive_full.csv \
+dfs/hostname_net_v6_recursive.csv \
+dfs/hostname_net_v6_recursive_full.csv \
+dfs/hostname_arpa_v4_recursive.csv \
+dfs/hostname_arpa_v4_recursive_full.csv \
+dfs/hostname_arpa_v6_recursive.csv \
+dfs/hostname_arpa_v6_recursive_full.csv \
+dfs/recursive_concat.csv \
+dfs/root_hostname_bind_v4_full.csv \
+dfs/root_hostname_bind_v6_full.csv
+
+
+
+
+UTILS = $(wildcard scripts/analysis/plotting/utils/*.py)
+GEO = $(wildcard scripts/analysis/plotting/utils/geography/*.py)
+
+papers/tables:
+	mkdir -p $@
+
+papers/document_vars.tex: scripts/analysis/make_document_vars.py $(DFS) $(GEO)
+	python scripts/analysis/make_document_vars.py $(AS112_ORG_IXPS) $(AS112_ORG_OPS)
+
+$(TABLES) &: scripts/analysis/make_document_vars.py $(DFS) | papers/tables
+	python scripts/analysis/make_document_vars.py $(AS112_ORG_IXPS) $(AS112_ORG_OPS)
+
+
+#the directories are based on which input file generates the images
+papers/images/geo_net/all_as112:
+	mkdir -p $@
+
+papers/images/geo_net/all_as112/%.pdf: scripts/analysis/plotting/%.py dfs/all_as112_concat.csv $(UTILS)  $(GEO) dfs/as112_to_closest_instance.csv $(AS112_ORG_IXPS) $(AS112_ORG_OPS) | papers/images/geo_net/all_as112
+	python scripts/analysis/plotting/$(basename $(@F)).py dfs/all_as112_concat.csv $@ $(AS112_ORG_IXPS) $(AS112_ORG_OPS)
+
+papers/images/geo_net/all_as112_root:
+	mkdir -p $@
+
+papers/images/geo_net/all_as112_root/%.pdf: scripts/analysis/plotting/%.py dfs/all_as112_concat.csv dfs/root_hostname_bind_concat.csv $(UTILS) $(GEO)  dfs/as112_to_closest_instance.csv dfs/root_to_closest_instance.csv | papers/images/geo_net/all_as112_root
+	python scripts/analysis/plotting/$(basename $(@F)).py dfs/all_as112_concat.csv dfs/root_hostname_bind_concat.csv $@
+
+
+papers/images/geo_net/all_as112_recursive:
+	mkdir -p $@
+
+papers/images/geo_net/all_as112_recursive/%.pdf: scripts/analysis/plotting/%.py dfs/all_as112_concat.csv dfs/recursive_concat.csv $(UTILS) $(GEO) dfs/as112_to_closest_instance.csv $(AS112_ORG_IXPS) $(AS112_ORG_OPS) | papers/images/geo_net/all_as112_recursive
+	python scripts/analysis/plotting/$(basename $(@F)).py dfs/all_as112_concat.csv dfs/recursive_concat.csv $@
+
+papers/images/geo_net/ripe_tr:
+	mkdir -p $@
+
+papers/images/geo_net/ripe_tr/%.pdf: scripts/analysis/plotting/%.py dfs/all_as112_concat.csv dfs/traceroute_blackhole_1_concat.csv $(UTILS) $(GEO) | papers/images/geo_net/ripe_tr
+	python scripts/analysis/plotting/$(basename $(@F)).py dfs/all_as112_concat.csv dfs/traceroute_blackhole_1_concat.csv $@
+
+############################################################
+
+# =================================================================================================
+# Generic rules to build code:
+
+# Pattern rules to build C programs comprising a single file:
+CC     = clang
+CFLAGS = -W -Wall -Wextra -O2 -g -std=c99
+
+bin/%: src/%.c
+	$(CC) $(CFLAGS) -o $@ $^
+
+
+scripts/measurements/open_resolver_scan/target/release/open_resolver_scan: scripts/measurements/open_resolver_scan/src/main.rs scripts/measurements/open_resolver_scan/Cargo.toml
+	cargo install --path scripts/measurements/open_resolver_scan
+
+# =================================================================================================
+# Generic rules to clean-up:
+
+define xargs
+$(if $(2),$(1) $(firstword $(2)))
+$(if $(word 2,$(2)),$(call xargs,$(1),$(wordlist 2,$(words $(2)),$(2))))
+endef
+
+define remove
+$(call xargs,rm -f,$(1))
+endef
+
+define remove-latex
+$(call xargs,bin/latex-build.sh --clean,$(1))
+endef
+
+clean_latex:
+	$(call remove,git-revision)
+	$(call remove,$(TOOLS))
+	$(foreach tool,$(TOOLS),rm -rf $(tool).dSYM)
+	@$(call remove-latex,$(TEX_FILES))
+
+clean:
+	$(call remove,git-revision)
+	$(call remove,$(TOOLS))
+	$(foreach tool,$(TOOLS),rm -rf $(tool).dSYM)
+	@$(call remove-latex,$(TEX_FILES))
+	$(call remove,$(FIGURES))
+	$(call remove,$(TABLES))
+	rm -f papers/document_vars.tex
+	
+
+clean_all:
+	$(call remove,git-revision)
+	$(call remove,$(TOOLS))
+	$(foreach tool,$(TOOLS),rm -rf $(tool).dSYM)
+	@$(call remove-latex,$(TEX_FILES))
+	$(call remove,$(FIGURES))
+	$(call remove,$(TABLES))
+	rm -f papers/document_vars.tex
+	$(call remove,$(ALL_DFS))
+	$(call remove,$(ROOT_SERVER_HOSTNAME_BIND_4))
+	$(call remove,$(ROOT_SERVER_HOSTNAME_BIND_6))
+	$(call remove,data/resolver_scan/open_resolver_scan.json)
+	$(call remove,datasets/coord_cache.csv)
+	$(call remove,not_found.csv)
+	$(call remove,root_not_found.csv)  
+
+# =================================================================================================
+# List of targets that don't represent files:
+.PHONY: all clean check-make git-revision check-downloads
+
+# =================================================================================================
+# Configuration for make
+#
+# Nothing in this section should need to change on a per-project basis.
+# The presence of the .DELETE_ON_ERROR target with no dependencies causes
+# make to remove a target if the command used to create it fails. It is
+# common for a command that crashes to leave behind a partially written
+# output file. With this target specified, such files are automatically
+# cleaned-up by make.
+.DELETE_ON_ERROR:
+
+# The presence of the .NOTINTERMEDIATE target with no dependencies tells
+# make not to delete intermediate files.  An intermediate file is a file
+# that's created by applying a chain of pattern rules but that isn't
+# explicitly mentioned as a dependency of any rule. 
+#
+# In this Makefile, files matching the pattern results/%.normalised.txt
+# are intermediate files. They're built as part of a chain of pattern rules
+# (results/%.json <- results/%.normalised.txt <- data/%.txt), but there is
+# no rule that explicitly depends on the list of files with names matching
+# the intermediate step (the depenency of results/most-common-words.dat on
+# $(WORDS) gives an explicit dependency on files matching results/%.json,
+# but there is no such explicit dependency on the files matching
+# results/%.normalised.txt)
+#
+# The use of .NOTINTERMEDIATE equires GNU make v4.4.1 or later.
+.NOTINTERMEDIATE:
+
+# Configuration for make:
+#   --output-sync
+#       When using -j to run in commands in parallel, buffer the output
+#       to avoid interspersing the results of multiple commands
+#   --warn-undefined-variables
+#       Warn if a rule refers to an undefined variable
+#   --no-builtin-rules
+#   --no-builtin-variables
+#       Remove the built-in rules and variables used to compile programs,
+#       build archives, etc., leaving behind only the rules and variables
+#       that are explicitly defined in the makefile.
+# Adding options to MAKEFLAGS in this way is equivalent to specifying the
+# options on the command line when running make.
+MAKEFLAGS += --output-sync --warn-undefined-variables --no-builtin-rules --no-builtin-variables
+
+# =================================================================================================
+# vim: set ts=2 sw=2 tw=0 ai:

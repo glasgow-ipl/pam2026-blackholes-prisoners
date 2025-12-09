@@ -1,0 +1,13 @@
+[package]
+name = "open_resolver_scan"
+version = "0.1.0"
+edition = "2021"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[dependencies]
+rand = "0.9.0"
+simple-dns = "0.9.3"
+
+[[bin]]
+name = "open_resolver_scan"
